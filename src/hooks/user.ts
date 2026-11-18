@@ -3,7 +3,7 @@ import {Users} from '@mapcentia/gc2-sdk'
 
 function useUser(userId: string) {
     return useQuery({
-        queryKey: ['user'],
+        queryKey: ['user', userId],
         enabled: !!userId,
         queryFn: () => {
             const users = new Users()

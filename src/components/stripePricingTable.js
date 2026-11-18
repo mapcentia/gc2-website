@@ -73,9 +73,11 @@ function StripePricingTable(props) {
         console.log(e)
     }
 
-    const isLoggedIn = !!uid
+    // Claims can still be read from an expired session in localStorage, so the
+    // auth status decides whether we are signed in - not the presence of a uid.
+    const isLoggedIn = !!props.status?.auth && !!uid
 
-    const {data, error, isFetching} = useUser(uid)
+    const {data, error, isFetching} = useUser(isLoggedIn ? uid : undefined)
 
     if (isLoggedIn && isFetching) {
         return <p className={styles.status}>Loading billing data...</p>
