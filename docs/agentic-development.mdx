@@ -15,8 +15,8 @@ Agentic development is a way of working where you describe what you want and an 
 
 The plugin lives in the [mapcentia/gc2-plugin](https://github.com/mapcentia/gc2-plugin) repository and bundles:
 
-- **The GC2 MCP server** (`@mapcentia/gc2-mcp-server`). A [Model Context Protocol](https://modelcontextprotocol.io) server whose tools are generated from the GC2 OpenAPI spec, so every v4 endpoint is available to the agent: schemas, tables, columns, constraints, indexes, SQL, users, privileges, rules, OAuth clients, file import, layers and styling, OGC services, snapshots, the scheduler, functions and key/value storage.
-- **Twenty skills**. Short, task-specific guides the agent loads on demand. `gc2-rules` is the entry point and holds the hard rules: tool priority (MCP tools > SDK > OpenAPI > docs), the boundary between runtime code and provisioning, security and auth baselines, and a confirmation policy for destructive operations. The other skills cover one workflow each, see the [list below](#skills).
+- **The GC2 MCP server** (`@mapcentia/gc2-mcp-server`). A [Model Context Protocol](https://modelcontextprotocol.io) server whose tools are generated from the GC2 OpenAPI spec, so every v4 endpoint is available to the agent: schemas, tables, columns, constraints, indexes, SQL, users, privileges, rules, OAuth clients, file import, layers and styling, OGC services, tiles, search, views, versioning and workflow, snapshots, the scheduler, functions, configurations and key/value storage.
+- **Twenty-five skills**. Short, task-specific guides the agent loads on demand. `gc2-rules` is the entry point and holds the hard rules: tool priority (MCP tools > SDK > OpenAPI > docs), the boundary between runtime code and provisioning, security and auth baselines, and a confirmation policy for destructive operations. The other skills cover one workflow each, see the [list below](#skills).
 - **Plugin manifests** for Claude Code (`.claude-plugin/`) and Codex (`.codex-plugin/`), plus a marketplace named `mapcentia` so the plugin can be installed with one command.
 
 With the plugin installed, an agent can build an application from scratch: design the schema, load data, set up users and access rules, style map layers and then write the frontend against the [SDK](./sdk.mdx), all from natural language.
@@ -169,7 +169,12 @@ Read tools run freely; write tools that drop or overwrite data ask for confirmat
 | `gc2-file-import` | The two-step [file import](./import.mdx) workflow |
 | `gc2-feature` | Reading and writing single rows as GeoJSON through the [Feature API](./features.mdx) |
 | `gc2-keyvalue` | Small JSON state in the [key/value store](./keyvalue.mdx) |
-| `gc2-map-styling` | Map views, layers, classes, styles and labels |
+| `gc2-search` | Full-text [search](./search.mdx) over a table or view: index builds, per-column mapping |
+| `gc2-workflow` | [Versioning and workflow](./workflow.mdx): roles, approving features, the workflow log |
+| `gc2-views` | [Views](./schema/views.mdx) and refresh jobs for materialized views |
+| `gc2-configurations` | [Configurations](./configurations.mdx) for the Vidi map client |
+| `gc2-login` | The `gc2` CLI session the MCP tools run on: logging in, switching host, database or user |
+| `gc2-map-styling` | Map views, layers, classes, styles, labels, QGIS styles, symbols and legends |
 | `gc2-ows` | WMS, WFS and WFS-T, the MapCache proxy ([OGC services](./ogc/services.mdx)) |
 | `gc2-ogc` | OGC API Features and Maps ([OGC API](./ogc/api.mdx)) |
 | `gc2-schema-tiles` | Merged per-schema vector tilesets |

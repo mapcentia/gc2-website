@@ -143,6 +143,7 @@ How data becomes a PostGIS table
 - Attributes: Field types are inferred where possible (integer, numeric, text, boolean, timestamp). The optional timestamp property can add a created timestamp column.
 - Indices: A standard GiST index on the geometry column is created by the platform. If you append, existing indices are preserved; new indices are not recreated unless needed.
 - A primary key is added to the table named 'gid'.
+- Default style: Each layer the import creates gets one default [class](./layer/classes.mdx), so it draws in [WMS](./ogc/services.mdx) without being styled first. Points get a `circle` symbol of size 10, polygons a fill and an outline colour, lines a width of 1, each in a random colour. A layer of mixed geometry gets no class, and appending to an existing table changes no styling.
 
 Multiple layers in one upload
 - Zip with multiple shapefiles: Each shapefile becomes a separate table.

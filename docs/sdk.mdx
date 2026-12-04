@@ -15,12 +15,24 @@ import TabItem from '@theme/TabItem';
 |---|---|---|
 | Authentication | `CodeFlow`, `PasswordFlow`, `GuestFlow` | [OAuth](./oauth) |
 | Signup | `SignUp` | [Sub-users → Signup](./users#signup-browser--create-a-new-user) |
-| SQL | `Sql`, `createSqlBuilder` | [SQL → Using the SDK](./statement#using-the-sdk) |
+| SQL | `Sql`, `SqlNoToken`, `createSqlBuilder` | [SQL → Using the SDK](./statement#using-the-sdk) |
 | JSON-RPC | `Rpc`, `createApi` | [Methods → Using the SDK](./methods#using-the-sdk) |
 | GraphQL | `Gql` | [GraphQL → Using the SDK](./graphql#using-the-sdk) |
 | Key/value store | `Keyvalue` | [Key/value store → Using the SDK](./keyvalue#using-the-sdk) |
 | Features (GeoJSON) | `Features` | [Features → Using the SDK](./features#using-the-sdk) |
+| Search | `Search` | [Search → Using the SDK](./search#using-the-sdk) |
+| Versioning and workflow | `Workflow` | [Versioning and workflow → Using the SDK](./workflow#using-the-sdk) |
+| Views | `Views` | [Views → Using the SDK](./schema/views#using-the-sdk) |
+| Snapshots | `Snapshots` | [Snapshots](./snapshots) |
+| Scheduler | `Scheduler` | [Scheduler](./scheduler) |
+| Map view and server options | `ServerOptions` | [Map](./map) |
+| Symbols and legends | `Symbols`, `Legends` | [Styles](./layer/styles) • [Legends](./layer/legends) |
+| Tiles | `Mapcache`, `Tileseeder` | [Tile cache](./tiles) |
+| Configurations | `Configurations` | [Configurations](./configurations) |
 | OGC API (Features/Maps) | `Ogc` | [OGC API → Using the SDK](./ogc/api#using-the-sdk) |
+| OGC services | `Ows`, `Wfs` | [OGC services](./ogc/services) |
+
+Several classes also have methods for the [public routes](./intro#token-routes-and-public-routes), which need no sign-in — for example `getKeyvaluePublic`, `getMetaDataPublic` and `getMapPublic`. They take the database as an argument, since there is no token to read it from.
 
 ## Installation
 

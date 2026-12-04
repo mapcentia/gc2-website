@@ -13,6 +13,8 @@ The SQL API runs SQL directly against your GC2 (Geo Compute Cloud) database over
 
 Only data statements are accepted: `select`, `insert`, `update`, `delete` and `merge`. Schema changes go through the [Schema](./schema/schemas.mdx), [Table](./schema/tables.mdx) and [Column](./schema/columns.mdx) APIs instead. Every statement is checked against the caller's [privileges](./privileges.mdx) and rewritten by any matching [rules](./rules.mdx), so sub-users only reach the rows they are allowed to. When the same query is run repeatedly from client code, consider wrapping it in a [method](./methods.mdx) so the SQL stays on the server.
 
+Requests carry an `Authorization: Bearer` header. Relations that are open to everyone can also be read [without a token](#without-a-token) on a separate endpoint.
+
 Only `select`, `insert`, `update`, `delete` and `merge` statements can be executed. Any other types of SQL (DDL, transaction control, etc.) will be rejected by the API.
 
 The Web App includes a built-in SQL editor where you can write and execute queries directly in the browser.
@@ -25,6 +27,7 @@ Send an HTTP POST to the SQL endpoint with a JSON body:
 - `type_hints` (optional): help the server parse complex types.
 - `type_formats` (optional): control formatting for date/time outputs.
 - `output_format` (optional): control the output format of the result.
+- `geo_format` (optional): how geometry is written in the `csv` and `excel` output formats — `wkt` or `geojson`. See [Output formats](#output-formats).
 - `srs`: (optional): control the geospatial reference system for PostGIS geometry in the result. Must be specified as an EPSG code. Defaults to 4326.
 - `id` (optional): a unique identifier for the request. The server will return the same identifier in the response.
 Useful for tracking requests in a websocket context. If omitted:
@@ -205,6 +208,18 @@ This makes it possible to stream huge result sets without having to load them in
 Other output formats have a row limit of 100.000 rows and are delivered as a single chunk,
 which always ensures a complete dataset.
 
+#### Geometry in CSV and Excel
+
+The `csv` and `excel` formats leave out geometry columns unless `geo_format` says how to write them: `wkt` (Well-Known Text) or `geojson`. Any other value is rejected with `400`. The other output formats always carry geometry as GeoJSON and are not affected by `geo_format`.
+
+```json title="CSV with geometry as WKT"
+{
+    "q": "select name, the_geom from rockhall.venues",
+    "output_format": "csv",
+    "geo_format": "wkt"
+}
+```
+
 ## Execute multiple statements
 
 You can run multiple statements like this:
@@ -228,18 +243,79 @@ This will run both statements in the same transaction block,
 meaning both transactions must succeed or nothing will happen.
 The response will include the results of both statements in an array.
 
+## Without a token
+
+Statements can be run without a token on a separate endpoint, with the database in the path:
+
+`https://api.gc2.io/api/v4/sql/database/{database}`
+
+The body, the output formats and the response are the same as on the token endpoint. The statements run anonymously, and what they may touch follows each relation's authentication level:
+
+- A relation that is open to everyone — authentication `Write` or `None` — can be read.
+- A relation with authentication `Read/write` cannot be read. The whole statement is refused with `403`, also when the relation is only joined with an open one.
+- Writing follows the same level: `insert`, `update`, `delete` and `merge` are refused with `403` on a relation with authentication `Write` or `Read/write`. Only a relation with authentication `None` is open for writing, as it is on the other anonymous routes.
+- The `403` here carries the message `Forbidden` and no `errorCode`. A relation that is not registered as a layer has no authentication level and is refused the same way.
+
+The caller is nobody in particular. Sub-user [privileges](./privileges.mdx) play no part — also those of a default user — and [rules](./rules.mdx) are matched as user `*`. A token sent to this endpoint is not looked at.
+
+<Tabs>
+    <TabItem value="webapp" label="Web App">
+        ![Layer authentication in the GC2 Web App](/img/screenshots/webapp-placeholder.svg)
+    </TabItem>
+    <TabItem value="http" label="HTTP" default>
+
+        ```http title="Request"
+        POST https://api.gc2.io/api/v4/sql/database/mydb HTTP/1.1
+        Content-Type: application/json
+        Accept: application/json; charset=utf-8
+
+        {
+            "q": "select id, name from rockhall.inductees where id = :id::int",
+            "params": { "id": 4 },
+            "id": "1"
+        }
+        ```
+
+        ```json title="Response"
+        {
+            "schema": {
+                "id": { "type": "int4", "array": false },
+                "name": { "type": "varchar", "array": false }
+            },
+            "data": [
+                { "id": 4, "name": "Aerosmith" }
+            ],
+            "filters": [],
+            "statement": "select id, name from rockhall.inductees where id = :id::int",
+            "id": "1"
+        }
+        ```
+
+    </TabItem>
+</Tabs>
+
+An unknown database answers `404` (`DATABASE_NOT_FOUND`).
+
 ## Error Handling
 
-If an error occurs, the response will include an error message and the SQLSTATE code:
+A statement that the database rejects — a syntax error, a failed cast, a violated constraint — answers `400`. The response carries the database's message, and the five-character SQLSTATE code in `sql_state`:
 
 ```json
 {
     "success": false,
     "message": "SQLSTATE[22P02]: Invalid text representation: 7 ERROR:  invalid input syntax for type integer: \"1a\"",
-    "code": 500,
-    "errorCode": "22P02"
+    "code": 400,
+    "sql_state": "22P02"
 }
 ```
+
+The HTTP status is always `400` for a database error; read `sql_state` to tell the errors apart, for example `23505` for a unique violation. Errors raised by the API itself carry their own status and an `errorCode` instead:
+
+| Status | Meaning |
+|---|---|
+| `400` | The database rejected the statement (`sql_state` is set), or the request body is not valid. |
+| `403` | The caller may not read or write a relation in the statement. [Without a token](#without-a-token): the statement reads a relation that needs credentials, or writes. |
+| `404` | [Without a token](#without-a-token): the database in the path does not exist (`DATABASE_NOT_FOUND`). |
 
 ## Notes
 
@@ -251,7 +327,7 @@ If an error occurs, the response will include an error message and the SQLSTATE 
 The [SDK](./sdk) wraps the SQL API in the `Sql` class:
 
 - Class: `new Sql()`
-- Method: `exec(request: SqlRequest): Promise<SqlResponse>`
+- Methods: `exec(request: SqlRequest, options?): Promise<SqlResponse>` and `execRaw(request: SqlRequest, options?): Promise<Response>`
 - Endpoint: `POST https://api.gc2.io/api/v4/sql`
 
 Types (simplified):
@@ -260,6 +336,10 @@ Types (simplified):
     - `params?`: object with values for placeholders
     - `type_hints?`: optional explicit type hints
     - `type_formats?`: optional per-column format strings
+    - `output_format?`: `json` (default), `geojson`, `csv`, `ccsv`, `ndjson`, `excel` or `ogr/<format>`
+    - `srs?`: EPSG code of the geometry in the output, as a number (default 4326)
+    - `geo_format?`: `'wkt'` or `'geojson'` — how geometry is written in `csv` and `excel`
+    - `id?`: returned unchanged in the response
 - `SqlResponse` has:
     - `schema`: a map of column name -> `{ type: string, array: boolean }`
     - `data`: an array of rows (records)
@@ -302,6 +382,79 @@ interface Row extends PgTypes.DataRow {
 // res: PgTypes.SqlResponse<Row>
 const res = await sql.exec({ q: "...", params: payload }) as PgTypes.SqlResponse<Row>;
 ```
+
+### Cancelling, timeouts and raw answers
+
+`exec` takes an optional second argument with `signal` and `timeoutMs` (0.3.15+). An aborted call rejects with the signal's reason (an `AbortError` by default), a timed-out one with a `TimeoutError`:
+
+```ts
+const controller = new AbortController();
+
+const pending = sql.exec(
+  { q: "select * from rockhall.venues" },
+  { signal: controller.signal, timeoutMs: 30000 }
+);
+
+controller.abort(); // e.g. when the user leaves the page
+```
+
+`exec` returns parsed JSON, so use it with the default `json` output format only. For the other [output formats](#output-formats), `execRaw` returns the `Response` without reading its body — read a streamed format as it arrives, or a file format as a blob:
+
+```ts
+// ndjson: one GeoJSON feature per line, read as it arrives
+const res = await sql.execRaw(
+  { q: "select * from rockhall.venues", output_format: "ndjson", srs: 3857 },
+  { signal: controller.signal }
+);
+const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+let buffer = "";
+for (;;) {
+  const { done, value } = await reader.read();
+  if (done) break;
+  const lines = (buffer + value).split("\n");
+  buffer = lines.pop()!;
+  for (const line of lines) if (line.trim()) addFeature(JSON.parse(line));
+}
+
+// A file download
+const file = await (await sql.execRaw({
+  q: "select * from rockhall.venues",
+  output_format: "excel",
+  geo_format: "wkt"
+})).blob();
+```
+
+With `execRaw`, `signal` also cancels the reading of the body, while `timeoutMs` only covers the time until the response starts. A status other than `200` throws `CentiaApiError`.
+
+### Without a token
+
+The `SqlNoToken` class runs statements on the [token-less endpoint](#without-a-token). Its methods take the database as their first argument and never send credentials, even when the client has a token:
+
+- `postSqlNoToken(database, body, options?)` returns the parsed JSON response.
+- `postSqlNoTokenRaw(database, body, options?)` returns the unread `Response`, like `execRaw`.
+
+Both take the same `signal` and `timeoutMs` options as `exec`:
+
+```ts
+import { createCentiaClient, SqlNoToken } from "@mapcentia/gc2-sdk";
+
+const sqlNoToken = new SqlNoToken(createCentiaClient({ baseUrl }));
+
+const res = await sqlNoToken.postSqlNoToken(
+  "mydb",
+  { q: "select id, name from rockhall.inductees" },
+  { timeoutMs: 10000 }
+);
+
+// Streamed and file formats
+const csv = await (await sqlNoToken.postSqlNoTokenRaw("mydb", {
+  q: "select name, the_geom from rockhall.venues",
+  output_format: "csv",
+  geo_format: "wkt"
+})).text();
+```
+
+A statement that reads a protected relation, or writes, throws `CentiaApiError` with status `403`; an unknown database throws status `404` and code `DATABASE_NOT_FOUND`.
 
 ### SQL Builder
 

@@ -15,7 +15,7 @@ The endpoint is table-specific:
 
 `https://api.gc2.io/api/v4/schemas/{schema}/tables/{table}/features/{feature}`
 
-The API is token-only: all requests require an `Authorization: Bearer` header, and sub-users are allowed. Access follows the layer's authentication level and the sub-user's [privileges](./privileges.mdx) on the table.
+Requests on this endpoint require an `Authorization: Bearer` header, and sub-users are allowed. Access follows the layer's authentication level and the sub-user's [privileges](./privileges.mdx) on the table. Layers that are open to everyone can also be read — and, when the layer allows it, written — [without a token](#without-a-token) on a separate endpoint.
 
 :::note
 Reading requires a key — the Feature API does not read whole collections. Use the [SQL API](./statement.mdx), the [OGC API](./ogc/api.mdx) or [OGC WFS](./ogc/services.mdx) to query collections.
@@ -219,6 +219,89 @@ If no rows match, the response is `404` (`FEATURE_NOT_FOUND`). `PUT` is not supp
     </TabItem>
 </Tabs>
 
+## Without a token
+
+The same API is available to callers without a token on a separate endpoint, with the database in the path:
+
+`https://api.gc2.io/api/v4/features/database/{database}/schemas/{schema}/tables/{table}/{feature}`
+
+Note the path shape: `features` comes first, and the key follows the table directly — there is no `/features/` segment after the table. `GET`, `POST`, `PATCH` and `DELETE` take the same keys, bodies and `srs` parameter as above and give the same answers (`200`, `201`, `303`, `204`) and error codes. The `Location` header on `201` and `303` points back at this endpoint.
+
+What an anonymous caller may do follows the layer's authentication level alone:
+
+| Authentication level | Read | Write |
+|---|---|---|
+| `None` | Yes | Yes |
+| `Write` | Yes | No |
+| `Read/write` | No | No |
+
+A refusal is `403` (`AUTHENTICATION_REQUIRED`). Sub-user privileges play no part, and a token sent to this endpoint is not looked at — the request is always handled as anonymous. A caller that has a token uses the token endpoint.
+
+<Tabs>
+    <TabItem value="webapp" label="Web App">
+        ![Layer authentication in the GC2 Web App](/img/screenshots/webapp-placeholder.svg)
+    </TabItem>
+    <TabItem value="http" label="HTTP" default>
+
+        ```http title="Get a feature — the layer's authentication is Write or None"
+        GET https://api.gc2.io/api/v4/features/database/mydb/schemas/rockhall/tables/venues/1 HTTP/1.1
+        Accept: application/json; charset=utf-8
+        ```
+
+        ```json title="Response"
+        {
+            "type": "Feature",
+            "properties": {
+                "venue_id": 1,
+                "name": "Whisky a Go Go",
+                "city": "West Hollywood"
+            },
+            "geometry": {
+                "type": "Point",
+                "coordinates": [-118.3856, 34.0906]
+            }
+        }
+        ```
+
+        ```http title="Create a feature — the layer's authentication is None"
+        POST https://api.gc2.io/api/v4/features/database/mydb/schemas/rockhall/tables/venues HTTP/1.1
+        Content-Type: application/json
+
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [-118.3893, 34.0816]
+            },
+            "properties": {
+                "name": "The Troubadour",
+                "city": "West Hollywood"
+            }
+        }
+        ```
+
+        ```json title="Response — 403 when the layer needs credentials"
+        {
+            "success": false,
+            "message": "Credentials are needed to write this layer",
+            "code": 403,
+            "errorCode": "AUTHENTICATION_REQUIRED"
+        }
+        ```
+
+    </TabItem>
+</Tabs>
+
+A few more rules apply to anonymous callers:
+
+- [Geofence rules](./rules.mdx) for everyone (user `*`) apply, as do versioning filters.
+- A layer with a [workflow](./workflow.mdx) cannot be written without a token — a workflow edit needs a role, and an anonymous caller has none. The write is refused with `400` (`WFS_TRANSACTION_ERROR`).
+- A table that is not a registered layer answers `404` (`TABLE_NOT_FOUND`), and an unknown database `404` (`DATABASE_NOT_FOUND`).
+
+:::caution
+Setting a layer's authentication level to `None` lets anyone who knows the URL insert, change and delete its rows. Use `Write` for data the public should only read.
+:::
+
 ## Using the SDK
 
 The [`@mapcentia/gc2-sdk`](./sdk.mdx) (0.3.0+) exposes the API through the `Features` class. The GeoJSON types `GeoJsonFeature<P>`, `GeoJsonFeatureCollection<P>` and `GeoJsonGeometry` are exported, with `P` typing the feature properties. Errors are thrown as `CentiaApiError` with `.status` and `.code`:
@@ -256,6 +339,31 @@ await features.deleteFeature('rockhall', 'venues', [2, 3])
 
 `srs` on `postFeature`/`patchFeature` declares the SRID of the incoming geometry.
 
+Each method has a twin for the [token-less endpoint](#without-a-token) (0.3.15+) that takes the database as its first argument and never sends credentials, even when the client has a token: `getFeaturePublic`, `postFeaturePublic`, `patchFeaturePublic` and `deleteFeaturePublic`. The remaining arguments, options and return values are the same:
+
+```ts
+// Read — the layer's authentication must be Write or None
+const venue = await features.getFeaturePublic('mydb', 'rockhall', 'venues', 1)
+const projected = await features.getFeaturePublic('mydb', 'rockhall', 'venues', [1, 2], { srs: 25832 })
+
+// Write — the layer's authentication must be None
+const { location } = await features.postFeaturePublic('mydb', 'rockhall', 'venues', {
+  type: 'Feature',
+  geometry: { type: 'Point', coordinates: [-118.3893, 34.0816] },
+  properties: { name: 'The Troubadour', city: 'West Hollywood' },
+})
+
+await features.patchFeaturePublic('mydb', 'rockhall', 'venues', {
+  type: 'Feature',
+  geometry: null,
+  properties: { city: 'Los Angeles' },
+}, { feature: 1 })
+
+await features.deleteFeaturePublic('mydb', 'rockhall', 'venues', 1)
+```
+
+A refusal throws `CentiaApiError` with status `403` and code `AUTHENTICATION_REQUIRED`.
+
 ## Errors
 
 | Status | Code | Meaning |
@@ -266,5 +374,7 @@ await features.deleteFeature('rockhall', 'venues', [2, 3])
 | `400` | `NO_PRIMARY_KEY` | The table has no primary key. |
 | `400` | `NOTHING_INSERTED` | Nothing was inserted — the layer is not editable. |
 | `400` | `WFS_NOT_ENABLED` | WFS is not enabled for the layer. |
+| `403` | `AUTHENTICATION_REQUIRED` | [Without a token](#without-a-token): the layer's authentication level does not allow an anonymous caller to read (`Read/write`) or write (`Write`, `Read/write`). |
+| `404` | `DATABASE_NOT_FOUND` | [Without a token](#without-a-token): the database in the path does not exist. |
 | `404` | `TABLE_NOT_FOUND` | The table does not exist. |
 | `404` | `FEATURE_NOT_FOUND` | No features matched the key(s). |

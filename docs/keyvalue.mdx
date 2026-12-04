@@ -11,12 +11,13 @@ import TabItem from '@theme/TabItem';
 
 The key/value store lets you keep **arbitrary JSON under globally unique keys** — application settings, feature flags, user preferences, drafts or any other unstructured state — without creating a table for it. Every entry has an owner and a `public` flag that controls who can read it.
 
-The API is token-only: all requests require an `Authorization: Bearer` header.
+Requests require an `Authorization: Bearer` header, with one exception: a single `public` key can be [read without a token](#without-a-token).
 
 **Access model:**
 
 - The **super user** has full create/read/update/delete access to every key in the database.
 - A **sub-user** can read their own keys and all `public` keys, but can only create, update and delete keys they own.
+- A caller **without a token** can read one `public` key at a time by its name — nothing else.
 - The `owner` is always set server-side from the token — it cannot be sent in the request body.
 
 ## List keys
@@ -63,6 +64,30 @@ The API is token-only: all requests require an `Authorization: Bearer` header.
 
     </TabItem>
 </Tabs>
+
+### Filter by prefix
+
+The `prefix` query parameter lists only the keys that start with the given text. It is plain text, not a pattern — there are no wildcards:
+
+```http title="Request"
+GET https://api.gc2.io/api/v4/keyvalue?prefix=tour_ HTTP/1.1
+Accept: application/json; charset=utf-8
+Authorization: Bearer abc123
+```
+
+```json title="Response"
+[
+    {
+        "id": 2,
+        "key": "tour_notice",
+        "value": {
+            "message": "New dates announced"
+        },
+        "owner": "alx",
+        "public": true
+    }
+]
+```
 
 ## Get a key
 
@@ -193,6 +218,44 @@ An empty path or path segment is rejected with `400` (`INVALID_PATHS`).
     </TabItem>
 </Tabs>
 
+## Without a token
+
+A `public` key can be read without a token on a separate endpoint, with the database in the path:
+
+`https://api.gc2.io/api/v4/keyvalue/database/{database}/{key}`
+
+The answer has the same shape as [Get a key](#get-a-key), and the `paths` parameter works the same way. This suits settings that a public page reads before anyone has signed in — create the key with `"public": true`, or set the flag with `PATCH`:
+
+<Tabs>
+    <TabItem value="webapp" label="Web App">
+        ![Public key/value entry in the GC2 Web App](/img/screenshots/webapp-placeholder.svg)
+    </TabItem>
+    <TabItem value="http" label="HTTP" default>
+
+        ```http title="Request"
+        GET https://api.gc2.io/api/v4/keyvalue/database/mydb/tour_notice HTTP/1.1
+        Accept: application/json; charset=utf-8
+        ```
+
+        ```json title="Response"
+        {
+            "id": 2,
+            "key": "tour_notice",
+            "value": {
+                "message": "New dates announced"
+            },
+            "owner": "alx",
+            "public": true
+        }
+        ```
+
+    </TabItem>
+</Tabs>
+
+Only a public key answers. A private key is `404` (`KEY_NOT_FOUND`), exactly like a key that does not exist, so the endpoint does not reveal which private keys are there. An unknown database is `404` (`DATABASE_NOT_FOUND`).
+
+The endpoint is read-only and takes one key: keys cannot be listed, created, updated or deleted without a token. A token sent to it is not looked at — a private key stays `404` also for its owner.
+
 ## Using the SDK
 
 The [`@mapcentia/gc2-sdk`](./sdk.mdx) (0.3.0+) exposes the store through the `Keyvalue` class. The stored value can be typed, and errors are thrown as `CentiaApiError` with `.status` and `.code`:
@@ -211,6 +274,9 @@ const entry = await kv.getKeyvalue<{ theme: string }>('app_settings')
 // List all keys visible to the caller
 const entries = await kv.getKeyvalue()
 
+// List only the keys that start with a text (plain text, not a pattern)
+const tourKeys = await kv.getKeyvalue({ prefix: 'tour_' })
+
 // Project only parts of the value (dot notation, result keyed by path)
 const { value } = await kv.getKeyvalue('app_settings', ['band.name', 'theme'])
 
@@ -221,12 +287,24 @@ await kv.patchKeyvalue('app_settings', { public: true })
 await kv.deleteKeyvalue('app_settings')
 ```
 
+`getKeyvaluePublic` reads one public key on the [token-less endpoint](#without-a-token). It takes the database as its first argument and never sends credentials, even when the client has a token:
+
+```ts
+// Read a public key — the value is typed
+const notice = await kv.getKeyvaluePublic<{ message: string }>('mydb', 'tour_notice')
+
+// Project only parts of the value
+const { value } = await kv.getKeyvaluePublic('mydb', 'tour_notice', ['message'])
+```
+
+A private or unknown key throws `CentiaApiError` with status `404` and code `KEY_NOT_FOUND`. The `prefix` option and `getKeyvaluePublic` require SDK 0.3.15+.
+
 ## Fields
 
 | Field | Description |
 |---|---|
 | `key` | Globally unique key, given in the URL path. |
 | `value` | Arbitrary JSON value — an object, array or scalar. Required when creating. |
-| `public` | When `true`, the entry is readable by any user in the database. Default `false`. |
+| `public` | When `true`, the entry is readable by any user in the database, and [without a token](#without-a-token). Default `false`. |
 | `owner` | The user who owns the entry. Always set server-side from the token — read-only. |
 | `id` | Server-assigned numeric id — read-only. |

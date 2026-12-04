@@ -1,6 +1,6 @@
 ---
 title: Map
-description: Store a per-schema map view — center, zoom and extent — used as the initial view in map clients and as the bounding box in OGC services.
+description: Store a per-schema map view — center, zoom, extent and the area the map is kept within — and read the server settings a map client needs before sign-in.
 sidebar_position: 74
 ---
 
@@ -11,12 +11,14 @@ import TabItem from '@theme/TabItem';
 
 The Map API stores a **map view configuration per schema**: a center, a zoom level and an extent. Map clients use it as the initial view when opening a schema's map, and the extent is also used as the schema's bounding box in the [OGC services](./ogc/services.mdx) — it becomes the `GetCapabilities` bounding box for WMS/WFS. If no extent is set, a world extent is used.
 
+The configuration can also hold a **restricted extent and zoom**: the area and the lowest zoom level a client keeps the map within, so the user cannot pan or zoom out of it.
+
 The Map API is orthogonal to the [Layer API](./layer/layers.mdx): layers control *how* data is rendered, the map configuration controls *where* the map starts.
 
-All coordinates are **EPSG:4326**: `center` is `[longitude, latitude]` and `extent` is `[minx, miny, maxx, maxy]` in degrees.
+All coordinates are **EPSG:4326**: `center` is `[longitude, latitude]`, and `extent` and `extent_restrict` are `[minx, miny, maxx, maxy]` in degrees.
 
 :::note
-The Map API is token-only — unlike the OGC services, it has no anonymous/HTTP Basic variant. Sub-users can access their own schema (and read public schemas); the super-user can access all schemas in the database.
+Setting the configuration requires a Bearer token. Sub-users can access their own schema (and read public schemas); the super-user can access all schemas in the database. A map that is shown before anyone has signed in reads the configuration [without a token](#get-the-map-configuration-without-a-token).
 :::
 
 ## Get the map configuration
@@ -38,6 +40,8 @@ The Map API is token-only — unlike the OGC services, it has no anonymous/HTTP 
             "center": [12.4571, 55.7906],
             "zoom": 12,
             "extent": [8.0, 54.5, 15.5, 57.5],
+            "extent_restrict": [7.0, 54.0, 16.0, 58.0],
+            "zoom_restrict": 6,
             "_links": {
                 "self": "/api/v4/map/schema/rockhall"
             }
@@ -49,9 +53,31 @@ The Map API is token-only — unlike the OGC services, it has no anonymous/HTTP 
 
 Fields that have not been set are `null`.
 
+## Get the map configuration without a token
+
+A public map page has no token when it starts. `GET /api/v4/map/database/{database}/schema/{schema}` returns the same configuration with the database named in the path and no `Authorization` header. The route is read-only.
+
+```http title="Request"
+GET https://api.gc2.io/api/v4/map/database/mydb/schema/rockhall HTTP/1.1
+Accept: application/json; charset=utf-8
+```
+
+```json title="Response"
+{
+    "center": [12.4571, 55.7906],
+    "zoom": 12,
+    "extent": [8.0, 54.5, 15.5, 57.5],
+    "extent_restrict": [7.0, 54.0, 16.0, 58.0],
+    "zoom_restrict": 6,
+    "_links": {
+        "self": "/api/v4/map/schema/rockhall"
+    }
+}
+```
+
 ## Set the map configuration
 
-`PATCH` is partial: send any subset of the three fields, and set a field to `null` to clear it. The response is `303 See Other` with a `Location` header pointing back to the configuration — follow it with a `GET` to see the updated state.
+`PATCH` is partial: send any subset of the fields, and set a field to `null` to clear it. The response is `303 See Other` with a `Location` header pointing back to the configuration — follow it with a `GET` to see the updated state.
 
 <Tabs>
     <TabItem value="webapp" label="Web App">
@@ -81,10 +107,21 @@ Fields that have not been set are `null`.
         }
         ```
 
+        ```http title="Keep the map within an area and above a zoom level"
+        PATCH https://api.gc2.io/api/v4/map/schema/rockhall HTTP/1.1
+        Content-Type: application/json
+        Authorization: Bearer abc123
+
+        {
+            "extent_restrict": [7.0, 54.0, 16.0, 58.0],
+            "zoom_restrict": 6
+        }
+        ```
+
     </TabItem>
 </Tabs>
 
-Invalid input — an unknown property, a `center` that is not exactly 2 numbers, an `extent` that is not exactly 4 numbers, a non-numeric `zoom`, or an empty body — is rejected with `400`.
+Invalid input — an unknown property, a `center` that is not exactly 2 numbers, an `extent` or `extent_restrict` that is not exactly 4 numbers, a non-numeric `zoom` or `zoom_restrict`, or an empty body — is rejected with `400`.
 
 ## Fields
 
@@ -93,3 +130,80 @@ Invalid input — an unknown property, a `center` that is not exactly 2 numbers,
 | `center` | Map center as `[longitude, latitude]` in EPSG:4326. Nullable. |
 | `zoom` | Initial zoom level (unitless). Nullable. |
 | `extent` | Map extent as `[minx, miny, maxx, maxy]` in EPSG:4326. Sets the initial extent of the map **and** the schema's bounding box in the [OGC services](./ogc/services.mdx). Nullable. |
+| `extent_restrict` | The area a client keeps the map within, as `[minx, miny, maxx, maxy]` in EPSG:4326. A client typically uses it as the map's max bounds. `null` means no restriction. |
+| `zoom_restrict` | The zoom level that goes with `extent_restrict`: the lowest zoom a client allows. `null` means no restriction. |
+
+## Server settings for map clients
+
+`GET /api/v4/options` returns the server settings a map client needs before anyone has signed in: the base layers to offer, the attribution to show, the sub-domains tiles can be fetched from, how to sign in with OpenID Connect and the third-party keys the browser uses. It takes no token and is server-wide, not per database. For v4 clients it replaces the script `/api/v1/baselayerjs`.
+
+A public map page typically starts with three token-less reads: the options, the [map configuration](#get-the-map-configuration-without-a-token) of its schema and the [metadata](./metadata.mdx) of its layers.
+
+```http title="Request"
+GET https://api.gc2.io/api/v4/options HTTP/1.1
+Accept: application/json; charset=utf-8
+```
+
+```json title="Response"
+{
+    "base_layers": [
+        { "id": "osm", "name": "OSM" }
+    ],
+    "map_attribution": "Powered by <a href=\"https://example.com\">Example</a>",
+    "sub_domains_for_tiles": ["a", "b", "c"],
+    "open_id": {
+        "client_id": "vidi",
+        "host": "https://idp.example.com",
+        "auth_uri": "https://idp.example.com/auth",
+        "token_uri": "https://idp.example.com/token",
+        "logout_uri": "https://idp.example.com/logout",
+        "metadata_uri": "https://idp.example.com/.well-known/openid-configuration",
+        "scope": "openid",
+        "redirect_uris": {
+            "vidi": "https://vidi.example.com/openid.html"
+        }
+    },
+    "client_keys": {
+        "bing": null,
+        "google": "...",
+        "digital_globe": null,
+        "here": null
+    }
+}
+```
+
+All five keys are always present. The response is sent with `Cache-Control: private, max-age=300`, so a browser may reuse it for 5 minutes.
+
+| Field | Description |
+|---|---|
+| `base_layers` | The base layers configured on the server, in the order they are offered. Each has at least `id` and `name`; an entry may carry more (for example `db`, `host`, `abstract`) as it is configured. An empty array when none are configured. |
+| `map_attribution` | Attribution to show in the map. May contain HTML. Nullable. |
+| `sub_domains_for_tiles` | Sub-domains tiles may be fetched from in parallel. Nullable. |
+| `open_id` | How a client signs users in with OpenID Connect: `client_id`, `host`, `auth_uri`, `token_uri`, `logout_uri`, `metadata_uri`, `scope` and `redirect_uris` (one redirect URI per client application). `null` when OpenID Connect is not configured. Never holds a client secret. |
+| `client_keys` | Third-party keys the browser itself sends to the provider: `bing`, `google`, `digital_globe` and `here` (an object with `app_id` and `app_code`). Each is `null` when not set. |
+
+:::note
+Everything in the response is public. The keys in `client_keys` are visible to every visitor, so restrict them at the provider (referrer, quota).
+:::
+
+## Using the SDK
+
+The [`@mapcentia/gc2-sdk`](./sdk.mdx) exposes the map configuration on the admin client and the server settings through the `ServerOptions` class:
+
+```ts
+import { createCentiaAdminClient, createCentiaClient, ServerOptions } from '@mapcentia/gc2-sdk'
+
+const maps = createCentiaAdminClient({ baseUrl, auth: { getAccessToken } }).provisioning.maps
+
+const view = await maps.getMap('rockhall')
+
+// Only the provided properties are updated; null clears a value
+await maps.patchMap('rockhall', { center: [12.5, 55.8], zoom: 11 })
+await maps.patchMap('rockhall', { extent_restrict: [7.0, 54.0, 16.0, 58.0], zoom_restrict: 6 })
+
+// Without a token: the database is in the path and no credentials are sent
+const publicView = await maps.getMapPublic('mydb', 'rockhall')
+
+// Server settings for a map client; no token is sent
+const options = await new ServerOptions(createCentiaClient({ baseUrl })).getOptions()
+```
