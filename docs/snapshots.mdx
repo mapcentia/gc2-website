@@ -6,7 +6,7 @@ sidebar_position: 72
 
 # Snapshots
 
-A **snapshot** is a point-in-time export of a table, view or materialized view to a cloud-native file — **GeoParquet** by default, optionally also **FlatGeobuf**. Snapshots are taken asynchronously by a background worker, stored in object storage (or on local disk when self-hosting) and served back through the API with `HEAD` and HTTP byte-range support — so analytical tools like DuckDB can read them straight from GC2 (Geo Compute Cloud) without downloading the whole file, and without any storage credentials.
+A **snapshot** is a point-in-time export of a table, view or materialized view to a cloud-native file — **GeoParquet** by default, optionally also **FlatGeobuf**. Snapshots are taken asynchronously by a background worker, stored in object storage (or on local disk when self-hosting) and served back through the API with `HEAD` and HTTP byte-range support — so analytical tools like DuckDB can read them straight from GC2 without downloading the whole file, and without any storage credentials.
 
 Snapshots never touch the operational PostGIS data. They give you an **immutable, dated history** of a relation that you can query, diff, archive or hand to a partner.
 

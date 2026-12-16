@@ -135,7 +135,7 @@ const config = {
             metadata: [
                 {
                     name: 'description',
-                    content: 'GC2 (Geo Compute Cloud) is a geospatial BaaS and infrastructure platform with PostGIS, data import, spatial SQL, realtime APIs and OGC WMS/WFS. Use managed cloud or self-host with Docker.'
+                    content: 'GC2 is a geospatial BaaS and infrastructure platform with PostGIS, data import, spatial SQL, realtime APIs and OGC WMS/WFS. Use managed cloud or self-host with Docker.'
                 },
                 {property: 'og:type', content: 'website'},
                 {property: 'og:site_name', content: 'GC2'},

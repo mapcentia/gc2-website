@@ -6,7 +6,7 @@ sidebar_position: 2
 
 # OGC API
 
-The OGC API is a **standards-based, read-only REST view** of the same layers the [OGC services](./services.mdx) (WMS/WFS) expose. It implements **OGC API Features** (Part 1 Core and Part 2 CRS) for reading features as GeoJSON and **OGC API Maps** (Part 1 Core) for rendered map images — so any client that speaks the OGC API standards (QGIS, GDAL/OGR and others) can browse and read your data with no GC2 (Geo Compute Cloud)-specific code.
+The OGC API is a **standards-based, read-only REST view** of the same layers the [OGC services](./services.mdx) (WMS/WFS) expose. It implements **OGC API Features** (Part 1 Core and Part 2 CRS) for reading features as GeoJSON and **OGC API Maps** (Part 1 Core) for rendered map images — so any client that speaks the OGC API standards (QGIS, GDAL/OGR and others) can browse and read your data with no GC2-specific code.
 
 Every layer with OGC services enabled is a **collection**, identified as `schema.table`. Features are served by the same WFS engine and maps by the same WMS backend as the classic services, so [privileges](../privileges.mdx), [geofence rules](../rules.mdx), versioning and workflow all apply. The API is read-only — write with the [Feature API](../features.mdx), [SQL](../statement.mdx) or WFS-T.
 

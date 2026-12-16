@@ -9,7 +9,7 @@ import TabItem from '@theme/TabItem';
 
 # Privileges
 
-Privileges are the table-level access control in GC2 (Geo Compute Cloud). A [sub-user](./users.mdx) owns its own schema and can do anything there, but has no access to tables in other schemas until a privilege is granted. The super-user can grant `read` or `write` on any table, and a sub-user can grant privileges on tables in the schemas it owns, so a team can share a dataset without sharing credentials.
+Privileges are the table-level access control in GC2. A [sub-user](./users.mdx) owns its own schema and can do anything there, but has no access to tables in other schemas until a privilege is granted. The super-user can grant `read` or `write` on any table, and a sub-user can grant privileges on tables in the schemas it owns, so a team can share a dataset without sharing credentials.
 
 Privileges are enforced everywhere a table is reached: the [SQL API](./statement.mdx), GraphQL, the [Feature API](./features.mdx), [Realtime](./realtime.mdx) subscriptions and the [OGC services](./ogc/services.mdx). They answer whether a user may touch a table; to restrict which rows the user sees, combine them with [rules](./rules.mdx). Privileges granted to a group are inherited by its members, as described under [groups and inheritance](./users.mdx#groups-and-inheritance).
 
@@ -100,4 +100,3 @@ By default, a sub-user has `none` privilege on tables outside their own schema. 
 
     </TabItem>
 </Tabs>
-

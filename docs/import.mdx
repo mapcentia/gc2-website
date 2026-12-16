@@ -11,7 +11,7 @@ import TabItem from '@theme/TabItem';
 
 The import API turns a data file into a table. You upload one or more files, such as CSV, GeoJSON, GeoParquet, FlatGeobuf, a zipped shapefile, a GeoPackage, a MapInfo table or a File Geodatabase, to temporary storage, then ask the server to process them into a target [schema](./schema/schemas.mdx) and table. The server reads the file with GDAL/OGR, so most vector and tabular formats are accepted, coordinate reference systems can be set or reprojected on the way in, and a dry run validates the result before anything is written.
 
-This is the quickest way to get existing data into GC2 (Geo Compute Cloud), whether you are seeding a new backend, appending a monthly delivery to an existing table or loading a dataset for a map. Spatial files become tables with a geometry column and are immediately available through [SQL](./statement.mdx) and the [OGC services](./ogc/services.mdx).
+This is the quickest way to get existing data into GC2, whether you are seeding a new backend, appending a monthly delivery to an existing table or loading a dataset for a map. Spatial files become tables with a geometry column and are immediately available through [SQL](./statement.mdx) and the [OGC services](./ogc/services.mdx).
 
 To import from a URL on a recurring schedule instead, use the [Scheduler](./scheduler.mdx).
 

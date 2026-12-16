@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Omdøb produktet Centia til GC2 (Geo Compute Cloud) i domæner, npm-pakker, repos, CLI, MCP, skills og tekst, uden at bryde eksisterende brugere.
+**Goal:** Omdøb produktet Centia til GC2 i domæner, npm-pakker, repos, CLI, MCP, skills og tekst, uden at bryde eksisterende brugere.
 
 **Architecture:** Rækkefølgen følger afhængighederne: infrastruktur først, så SDK'et som alt andet bygger på, derefter CLI, MCP-server og skills, så agent og app, så website, og til sidst cutover med redirects og deprecation. Hver pakke får et nyt navn under `@mapcentia` og en sidste `@centia-io`-version der re-eksporterer den nye.
 
@@ -15,7 +15,7 @@
 - npm-scope er `@mapcentia`. Pakkenavne: `gc2-sdk`, `gc2-cli`, `gc2-mcp-server`, `danish-search`, `gc2-agent-protocol`, `gc2-agent-server`, `gc2-agent-ui`.
 - Domæner: `gc2.io`, `api.gc2.io`. `api.centia.io` beholdes aktiv til fase 8.
 - Firmaet hedder MapCentia; `mapcentia.com`, `mh@mapcentia.com` og `centia.com`-referencer røres ikke.
-- Brandtekst: "GC2 (Geo Compute Cloud)" første gang på en side, derefter "GC2". "Centia" som produktnavn forsvinder.
+- Brandtekst: "GC2" første gang på en side, derefter "GC2". "Centia" som produktnavn forsvinder.
 - Søg-og-erstat matcher altid `centia.io`, `@centia-io`, `centia-io/` eller `mcp__centia__`, aldrig `centia` alene.
 - CLI-binary `gc2`; `centia` beholdes som alias i én release med advarsel.
 - OAuth clientId `gc2` med redirect `https://gc2.io/console/`; client `centia` beholdes til fase 8.
@@ -164,7 +164,7 @@ Eksporter `DEFAULT_HOST` hvis den ikke er det.
 
 **Files:** `README.md`, `AGENTS.md`, `CLAUDE.md`, JSDoc i `src/**`
 
-- [ ] **Step 1:** `grep -rn "Centia" README.md AGENTS.md CLAUDE.md src | grep -v "MapCentia\|mapcentia"` og ret hver forekomst manuelt til "GC2" (første gang pr. fil "GC2 (Geo Compute Cloud)").
+- [ ] **Step 1:** `grep -rn "Centia" README.md AGENTS.md CLAUDE.md src | grep -v "MapCentia\|mapcentia"` og ret hver forekomst manuelt til "GC2" (første gang pr. fil "GC2").
 - [ ] **Step 2:** Samme grep giver 0 hits. Commit.
 
 ### Opgave 3.4: Publish @mapcentia/gc2-sdk@0.3.0
@@ -230,7 +230,7 @@ Expected: `ok`, `node ok`.
 
 `profiles/` styrer hvilket navn `prepack` publicerer under. Den nye sandhed er `gc2.json`.
 
-- [ ] **Step 1:** Ret `profiles/gc2.json`: `"description": "GC2 (Geo Compute Cloud) CLI"`, dependency `@mapcentia/gc2-sdk`. Tilføj `"bin": {"gc2": "./bin/run", "centia": "./bin/run-centia"}`.
+- [ ] **Step 1:** Ret `profiles/gc2.json`: `"description": "GC2 CLI"`, dependency `@mapcentia/gc2-sdk`. Tilføj `"bin": {"gc2": "./bin/run", "centia": "./bin/run-centia"}`.
 - [ ] **Step 2:** Opret `bin/run-centia` (kopi af `bin/run`) der før alt andet skriver til stderr: `The "centia" command is renamed to "gc2". This alias will be removed in a later release.` Gør den eksekverbar.
 - [ ] **Step 3:** Slet `profiles/centia.json`. Læs `scripts/prepack-guard.js` og fjern referencen til centia-profilen.
 - [ ] **Step 4:** `npm run prepack` uden fejl; `node bin/run-centia --version` skriver advarslen og versionen. Commit.
@@ -312,7 +312,7 @@ await import(createRequire(import.meta.url).resolve('@mapcentia/gc2-mcp-server/d
 
 **Files:** `packages/server/package.json`, `packages/ui/package.json`, `packages/server/src/{index,prompt,mcpPool,auth,chat}.ts`, `packages/server/test/chat.test.ts`, `packages/ui/src/{AgentChat.tsx,stream.ts,types.ts,index.ts}`, `package.json` (rod), `pnpm-workspace.yaml`
 
-- [ ] **Step 1:** Ret `packages/server/test/chat.test.ts` så forventet systemprompt-tekst matcher "GC2 (Geo Compute Cloud)" og skill-navnet `gc2-map-styling`. `pnpm --filter ./packages/server test` → FAIL.
+- [ ] **Step 1:** Ret `packages/server/test/chat.test.ts` så forventet systemprompt-tekst matcher "GC2" og skill-navnet `gc2-map-styling`. `pnpm --filter ./packages/server test` → FAIL.
 - [ ] **Step 2:** `grep -rl "@centia-io/agent-protocol" packages | xargs sed -i 's#@centia-io/agent-protocol#@mapcentia/gc2-agent-protocol#g'`. package.json-navne: `@mapcentia/gc2-agent-server`, `@mapcentia/gc2-agent-ui`, version `0.2.0`, dependency `@mapcentia/gc2-agent-protocol: ^0.2.0`. Rod-`package.json` name `gc2-agent`.
 - [ ] **Step 3:** `mcpPool.ts:41` og `auth.ts:6`: `https://api.gc2.io`. `mcpPool.ts:45`: `name: "gc2-agent"`. `index.ts:117`: `gc2-agent server`.
 - [ ] **Step 4:** `prompt.ts`: linje 3 → `You are an AI assistant embedded in a GC2 (Geo Compute Cloud, by MapCentia) admin application. You help the user inspect, provision, and style a PostgreSQL/PostGIS-based Backend-as-a-Service database through GC2 MCP tools.`; linje 15 `gc2-map-styling`; linje 51 `# GC2 core rules (AGENTS.md)`; linje 59 `Detailed GC2 guides`.
@@ -346,7 +346,7 @@ await import(createRequire(import.meta.url).resolve('@mapcentia/gc2-mcp-server/d
 **Files:** `docusaurus.config.js:27-32,41-42,93,104,137-148,160,183,192,205`, `static/robots.txt:6-7`, `static/img/gc2-logo.svg`, `static/img/gc2-logo-dark.svg`, `src/components/loginButton.js:1,12-14,19,67`, `src/components/creds.js:1`, `src/hooks/auth.js:2`, `src/components/HomepageCode/index.js:12,16,38-43,77,84,95`, `src/pages/index.js`, `src/pages/faq.mdx`, `package.json`
 
 - [ ] **Step 1:** Tilføj logofiler (`cp static/img/centia-logo.svg static/img/gc2-logo.svg` som placeholder hvis det endelige logo ikke er klar; notér det i commit-beskeden). Slet ikke de gamle før fase 8 (centia-app linker til dem indtil 6.4 er deployet).
-- [ ] **Step 2:** `docusaurus.config.js`: `title: 'GC2'`, `tagline: 'Geo Compute Cloud — managed PostGIS in the cloud or self-hosted with Docker'`, `url: 'https://gc2.io'`, `organizationName: 'mapcentia'`, `projectName: 'website'`, editUrl'er → `https://github.com/mapcentia/website/tree/main/`, meta-description "GC2 (Geo Compute Cloud) is a geospatial BaaS …", `og:site_name: 'GC2'`, navbar title `GC2`, logo `img/gc2-logo*.svg`, alt `GC2 logo`, swagger → `https://api.gc2.io/swagger-ui/index.html`, stackoverflow-tag `gc2`, GitHub → `https://github.com/mapcentia/`, copyright `MapCentia`.
+- [ ] **Step 2:** `docusaurus.config.js`: `title: 'GC2'`, `tagline: 'Geo Compute Cloud — managed PostGIS in the cloud or self-hosted with Docker'`, `url: 'https://gc2.io'`, `organizationName: 'mapcentia'`, `projectName: 'website'`, editUrl'er → `https://github.com/mapcentia/website/tree/main/`, meta-description "GC2 is a geospatial BaaS …", `og:site_name: 'GC2'`, navbar title `GC2`, logo `img/gc2-logo*.svg`, alt `GC2 logo`, swagger → `https://api.gc2.io/swagger-ui/index.html`, stackoverflow-tag `gc2`, GitHub → `https://github.com/mapcentia/`, copyright `MapCentia`.
 - [ ] **Step 3:** `static/robots.txt`: `https://gc2.io/sitemap.xml`, `Host: gc2.io`.
 - [ ] **Step 4:** `loginButton.js`: `host: 'https://api.gc2.io'`, `clientId: 'gc2'`, `redirectUri: 'https://gc2.io/console/'`, signup-link `https://api.gc2.io/signup?redirect_uri=https://gc2.io/console?r`.
 - [ ] **Step 5:** `pnpm rm @centia-io/sdk && pnpm add @mapcentia/gc2-sdk@^0.3.0`; `sed -i 's#@centia-io/sdk#@mapcentia/gc2-sdk#' src/components/creds.js src/components/loginButton.js src/hooks/auth.js src/components/HomepageCode/index.js`.
@@ -380,8 +380,8 @@ cd ~/Source/website && grep -rl "centia" docs | xargs sed -i \
 
 **Files:** `docs/intro.mdx`, `docs/start.mdx`, `docs/opensource.mdx`, `docs/sdk.mdx`, `docs/agentic-development.mdx`, `docs/clients.mdx` og resten med `grep -rln "Centia" docs`
 
-- [ ] **Step 1:** `grep -rn "Centia" docs | grep -v "MapCentia\|mapcentia"` og ret hver linje manuelt. Regler: første forekomst pr. side "GC2 (Geo Compute Cloud)", derefter "GC2"; "Centia.io" → "GC2"; "Centia Cloud" → "GC2 Cloud"; "the Centia Web App" → "the GC2 Web App"; sætninger der beskriver produktet læses igennem, ikke bare erstattes.
-- [ ] **Step 2:** `docs/opensource.mdx`: "Centia.io is licensed under AGPLv3 and is derived from the Geocloud2 project" → "GC2 (Geo Compute Cloud) is licensed under AGPLv3. Its core is the open source Geocloud2 project, …" plus repo-link `mapcentia/gc2-docker`.
+- [ ] **Step 1:** `grep -rn "Centia" docs | grep -v "MapCentia\|mapcentia"` og ret hver linje manuelt. Regler: første forekomst pr. side "GC2", derefter "GC2"; "Centia.io" → "GC2"; "Centia Cloud" → "GC2 Cloud"; "the Centia Web App" → "the GC2 Web App"; sætninger der beskriver produktet læses igennem, ikke bare erstattes.
+- [ ] **Step 2:** `docs/opensource.mdx`: "Centia.io is licensed under AGPLv3 and is derived from the Geocloud2 project" → "GC2 is licensed under AGPLv3. Its core is the open source Geocloud2 project, …" plus repo-link `mapcentia/gc2-docker`.
 - [ ] **Step 3:** Samme grep giver 0 hits. `pnpm build` → OK. Commit: "Rebrand docs text to GC2".
 
 ### Opgave 7.4: Verifikation og deploy

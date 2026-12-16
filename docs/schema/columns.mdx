@@ -11,7 +11,7 @@ import TabItem from '@theme/TabItem';
 
 A column is one named field of a [table](./tables.mdx), and every column has a PostgreSQL data type. The type constrains which values the column accepts and gives them meaning: a numeric column rejects arbitrary text and can be used in calculations, a text column accepts almost anything but supports string operations instead, and a PostGIS `geometry` column turns the table into a map layer. See [Types](../types.mdx) for how each type is sent and returned through the API.
 
-The Column API lets you evolve a table's structure after it has been created: add a column, read its definition, rename it, change its type, nullability or default value, and drop it. Because the [SQL API](../statement.mdx) does not accept DDL statements, this API, the CLI and the Web App are the ways to alter columns on a GC2 (Geo Compute Cloud) table.
+The Column API lets you evolve a table's structure after it has been created: add a column, read its definition, rename it, change its type, nullability or default value, and drop it. Because the [SQL API](../statement.mdx) does not accept DDL statements, this API, the CLI and the Web App are the ways to alter columns on a GC2 table.
 
 ## Get column
 
