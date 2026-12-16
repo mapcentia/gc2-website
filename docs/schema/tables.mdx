@@ -13,6 +13,8 @@ A table stores your data as rows under a fixed set of named [columns](./columns.
 
 The Table API is the provisioning interface for tables: it creates a table, optionally with nested columns, [indices](./indexes.mdx) and [constraints](./constraints.mdx) in one request, reads its definition, renames it or moves it to another schema, and drops it. Once a table exists you read and write its rows with [SQL](../statement.mdx), GraphQL or the [Feature API](../features.mdx), and a table with a geometry column is automatically available as a map layer through the [OGC services](../ogc/services.mdx). Use this API from migrations, CLI scripts or the Web App when you need to change the structure of your data rather than its content.
 
+Views and materialized views are relations in the Table API too. They are created, and their definitions replaced, through the [View API](./views.mdx), but they are **renamed and dropped here**, with the same requests as for a table.
+
 ## Add table
 
 A new table object can be empty (name is the only property) or contain nested columns, indices and constraints.
@@ -147,9 +149,35 @@ A table object with nested objects looks like this:
       ]
     }
   ],
-  "comment": null
+  "comment": null,
+  "versioning": false,
+  "workflow": false
 }
 ```
+
+`versioning` and `workflow` say whether the table keeps the previous versions of edited features and whether edits go through an approval workflow. They are part of the full table object only, not the `namesOnly` listing.
+
+## Versioning and workflow
+
+`PATCH` with the boolean fields `versioning` and `workflow` switches the two on and off. Only the database owner can set them (`403 SUPER_USER_ONLY`), and they cannot be set when the table is created. Workflow needs versioning; both can be enabled in one request:
+
+```http title="Enable versioning and workflow"
+PATCH https://api.gc2.io/api/v4/schemas/rockhall/tables/inductees HTTP/1.1
+Content-Type: application/json
+Authorization: Bearer abc123
+
+{
+    "versioning": true,
+    "workflow": true
+}
+```
+
+| Field | Enabling | Disabling |
+|---|---|---|
+| `versioning` | Adds the `gc2_version_*` columns. Edits through the Feature API and WFS-T then keep the previous state as an ended version. | **Deletes every ended version** and drops the columns: the history is lost. |
+| `workflow` | Adds `gc2_status` and `gc2_workflow`; existing rows are marked as published. `409 VERSIONING_REQUIRED` if the table is not versioned. | Drops the two columns and **deletes the table's workflow log**. |
+
+Disabling versioning while the table has workflow is `409` (`WORKFLOW_ENABLED`) unless `"workflow": false` is sent in the same request. A view cannot be versioned (`409 NOT_A_TABLE`). See [Versioning and workflow](../workflow.mdx) for the concept, workflow roles, approval and the log.
 
 ## Rename and move table
 

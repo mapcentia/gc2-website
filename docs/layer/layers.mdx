@@ -21,6 +21,8 @@ Layer (schema.table.geometry_column)
 
 A layer is identified by the key `schema.table.geometry_column`, e.g. `rockhall.venues.the_geom`. The configuration is translated to a MapServer mapfile on the server, so most properties map directly to MapServer parameters.
 
+A layer can instead be drawn by QGIS Server from a [QGIS style](#qgis-style-qml). The legend of a layer is read through the [Legends API](./legends.mdx), and its cached tiles are covered in [Tile cache](../tiles.mdx).
+
 ## Get layers
 
 <Tabs>
@@ -43,6 +45,8 @@ A layer is identified by the key `schema.table.geometry_column`, e.g. `rockhall.
 
     </TabItem>
 </Tabs>
+
+A layer is returned with its `name`, `properties` and `classes`, and with the two top-level fields `qml` and `use_qml` described under [QGIS style (QML)](#qgis-style-qml).
 
 ## Configure a layer
 
@@ -133,13 +137,76 @@ All values are stored as strings — an empty string means unset — except wher
 | `offsite` | RGB pixel value MapServer should treat as background for raster layers. |
 | `bands` | Raster band selection, comma-separated (1 band = greyscale, 3 = RGB, 4 = RGBA). |
 | `format` | Tile image format: `PNG` (default), `jpeg_low`, `jpeg_medium` or `jpeg_high`. |
-| `cache` | Tile cache backend: `disk`, `sqlite`, `s3` or `memcache`. |
+| `cache` | Tile cache backend: `disk`, `sqlite`, `mbtiles`, `s3` or `memcache`. Empty uses the server default. `mbtiles` holds the image tileset only; the layer's vector tilesets (`.mvt`, `.json`) stay in `sqlite`. See [Tile cache](../tiles.mdx#cache-backends). |
 | `ttl` | Tile time-to-live in seconds (HTTP `Expires`/`Cache-Control`). Minimum 30. |
 | `auto_expire` | Age in seconds after which a cached tile is refreshed on next access. Overrides `ttl` for that purpose. |
 | `meta_size` | Metatile size (columns/rows per WMS request when building the tile cache). Default 3. |
 | `meta_buffer` | Buffer in pixels around each metatile, cropped off to prevent edge artifacts. |
 | `layers` | Comma-separated schema-qualified layer names rendered into the same cached tile. |
 | `lock` | Boolean. Locks the tile cache so it cannot be cleared. |
+
+## QGIS style (QML)
+
+A layer is drawn **either** by MapServer with its classes, styles and labels, **or** by QGIS Server with a QML — the XML text of a QGIS `.qml` style file. Two fields control this. They sit at the top level of the layer resource, next to `name`, `properties` and `classes`, not inside `properties`:
+
+| Field | Description |
+|---|---|
+| `qml` | The layer's QGIS style as text, or `null` when it has none. Storing a QML does not by itself change how the layer is drawn. |
+| `use_qml` | Boolean. `true` draws the layer with QGIS Server and the QML, `false` with MapServer and the classes. |
+
+Both are returned by `GET /api/v4/layers/{layer}` and set with `PATCH /api/v4/layers/{layer}`, alone or together with `properties`. `POST /api/v4/layers` does not take them. Only the database owner can change them; a sub-user who sends either gets `403` (`SUPER_USER_ONLY`).
+
+<Tabs>
+    <TabItem value="webapp" label="Web App">
+        ![QGIS style of a layer in the GC2 Web App](/img/screenshots/webapp-placeholder.svg)
+    </TabItem>
+    <TabItem value="http" label="HTTP" default>
+
+        ```http title="Store a QML and draw the layer with it"
+        PATCH https://api.gc2.io/api/v4/layers/rockhall.venues.the_geom HTTP/1.1
+        Content-Type: application/json
+        Authorization: Bearer abc123
+
+        {
+            "qml": "<qgis styleCategories=\"Symbology\"><renderer-v2 type=\"singleSymbol\"/></qgis>",
+            "use_qml": true
+        }
+        ```
+
+        ```http title="Back to MapServer and the classes"
+        PATCH https://api.gc2.io/api/v4/layers/rockhall.venues.the_geom HTTP/1.1
+        Content-Type: application/json
+        Authorization: Bearer abc123
+
+        {
+            "use_qml": false
+        }
+        ```
+
+        ```http title="Remove the QML"
+        PATCH https://api.gc2.io/api/v4/layers/rockhall.venues.the_geom HTTP/1.1
+        Content-Type: application/json
+        Authorization: Bearer abc123
+
+        {
+            "qml": null
+        }
+        ```
+
+    </TabItem>
+</Tabs>
+
+Switching `use_qml` removes nothing: the QML and the classes both stay stored, so a layer can be switched back and forth. Setting `qml` to `null` removes the QML and switches `use_qml` off.
+
+While `use_qml` is `true`, the layer's classes, styles and labels are kept but have no effect on the map, and its [legend](./legends.mdx) is one picture from QGIS. If a class edit does not show on the map, check `use_qml` first.
+
+The switch shows at once in [WMS](../ogc/services.mdx). Tiles that are already cached keep the old drawing until the [tileset's cache is deleted](../tiles.mdx#delete-cached-tiles).
+
+| Status | Meaning |
+|---|---|
+| `400` | `INVALID_QML` — the QML is not well-formed XML; `QML_MISSING` — `use_qml` is `true` and no QML is stored or sent; `QML_UNSUPPORTED_GEOMETRY` — the layer is not a point, line or polygon layer. |
+| `403` | `SUPER_USER_ONLY` — the caller is not the database owner. |
+| `409` | `EXTERNAL_SOURCE` — the layer is drawn from an external source (an external WMS or an uploaded QGIS project) and cannot use a QML. |
 
 ## Delete a layer configuration
 

@@ -1,6 +1,6 @@
 ---
 title: Metadata
-description: Attach titles, descriptions, tags and other supplementary metadata to GC2 tables and views, stored outside the schema and read by clients, map viewers and tools.
+description: Attach titles, descriptions, tags, settings and other supplementary metadata to GC2 tables and views, stored outside the schema and read by clients, map viewers and tools.
 sidebar_position: 30
 ---
 
@@ -16,6 +16,11 @@ Instead, it is consumed by clients such as admin interfaces, map viewers, SDKs, 
 
 Each metadata entry is keyed by the fully qualified relation name: `<schema>.<relation>`.
 
+**Access model:**
+
+- With a token, the **database owner** and **sub-users** read metadata. Sub-users can update the descriptive metadata and the column settings; the [relation settings](#relation-settings) can only be changed by the database owner.
+- [Without a token](#without-a-token), anyone can read the metadata of the relations that are readable without credentials. The token-less route is read-only.
+
 ## Endpoint
 
 <Tabs>
@@ -25,7 +30,9 @@ Each metadata entry is keyed by the fully qualified relation name: `<schema>.<re
     <TabItem value="http" label="HTTP" default>
 
     ```http title="Get Metadata"
-    GET /api/v4/meta/{query}
+    GET https://api.gc2.io/api/v4/meta/{query} HTTP/1.1
+    Accept: application/json; charset=utf-8
+    Authorization: Bearer abc123
     ```
 
     </TabItem>
@@ -36,9 +43,40 @@ Each metadata entry is keyed by the fully qualified relation name: `<schema>.<re
 **Example Request:**
 `GET /api/v4/meta/my_schema`
 
+The response is an object with one member, `relations`, keyed by `<schema>.<relation>` — see the [full example](#full-example-response). Every name the route offers is returned, also when it is not set: an unset text is `null` and an unset flag is `false`. When nothing matches the query, the status is still `200` and `relations` is an empty array (`[]`).
+
+The query parameter `noRestriction=true` leaves the column restrictions out of the returned fields. Restrictions can be quite extensive, so use it when you do not need them.
+
+## Without a token
+
+`GET /api/v4/meta/database/{database}/{query}` reads metadata without credentials. The database is named in the path, `query` works as on the token route and can be left out to get the whole database, and the response has the same shape:
+
+<Tabs>
+    <TabItem value="webapp" label="Web App">
+        ![View metadata in the GC2 Web App](/img/screenshots/webapp-placeholder.svg)
+    </TabItem>
+    <TabItem value="http" label="HTTP" default>
+
+    ```http title="Request"
+    GET https://api.gc2.io/api/v4/meta/database/mydb/my_schema HTTP/1.1
+    Accept: application/json; charset=utf-8
+    ```
+
+    </TabItem>
+</Tabs>
+
+The route always gives the anonymous view, also when a token is sent along:
+
+- It returns the relations that are readable without credentials. A relation with authentication level `Read/write` is left out of the result instead of failing the request, so asking for one by name gives an empty `relations`.
+- It returns the descriptive metadata (`title`, `abstract`, `group`, `sort_id`, `tags`, `properties`), the system metadata, `fields` with the column settings, and the relation settings a map client presents a layer by: `base_layer`, `not_queryable`, `skip_conflict`, `meta_url` and `legend_url`.
+- It never returns `authentication`, `enable_ows`, `editable`, `note`, `feature_id`, `tile_cache`, `enable_sql_filter`, the owner-only settings (`wms_source`, `wms_client_epsgs`, `bitmap_source`, `trigger_table`) or the `elasticsearch` block. The read-only `_authentication` and `_qgis` are returned, so a client can tell the access level and whether QGIS Server draws the layer without them.
+- A column with the setting `ignore` is left out of `fields`.
+
+An unknown database answers `404` (`DATABASE_NOT_FOUND`).
+
 ## Updating Metadata
 
-To update metadata, use the `PATCH` method. You can update relation-level attributes and field-level metadata. System metadata is read-only and cannot be modified.
+To update metadata, use the `PATCH` method. You can update relation-level attributes, relation settings and field-level metadata. System metadata is read-only and cannot be modified. The response is `303 See Other` with a `Location` header.
 
 <Tabs>
     <TabItem value="webapp" label="Web App">
@@ -47,8 +85,9 @@ To update metadata, use the `PATCH` method. You can update relation-level attrib
     <TabItem value="http" label="HTTP" default>
 
     ```http title="Update Relation Metadata"
-    PATCH /api/v4/meta HTTP/1.1
+    PATCH https://api.gc2.io/api/v4/meta HTTP/1.1
     Content-Type: application/json
+    Authorization: Bearer abc123
 
     {
       "relations": {
@@ -83,6 +122,32 @@ To update metadata, use the `PATCH` method. You can update relation-level attrib
 
     ```
 
+    ```http title="Update relation and column settings"
+    PATCH https://api.gc2.io/api/v4/meta HTTP/1.1
+    Content-Type: application/json
+    Authorization: Bearer abc123
+
+    {
+      "relations": {
+        "my_schema.my_relation": {
+          "authentication": "Read/write",
+          "editable": false,
+          "legend_url": null,
+          "fields": {
+            "name": {
+              "searchable": true,
+              "link": true,
+              "link_prefix": "https://example.com/items/"
+            },
+            "internal_id": {
+              "ignore": true
+            }
+          }
+        }
+      }
+    }
+    ```
+
     </TabItem>
 </Tabs>
 
@@ -91,17 +156,22 @@ To update metadata, use the `PATCH` method. You can update relation-level attrib
 Only the following sections can be updated:
 
 1.  **Relation-level metadata**: `title`, `abstract`, `group`, `sort_id`, `tags`, and the `properties` object.
-2.  **Field metadata**: `alias`, `queryable`, and `sort_id` for individual fields.
+2.  **Relation settings**: `authentication` and the flags and texts listed under [Relation settings](#relation-settings). Only the database owner can change them — a sub-user who sends one gets `403` (`SUPER_USER_ONLY`).
+3.  **Field metadata**: `alias`, `queryable`, `sort_id`, `properties` and the [column settings](#column-settings) for individual fields.
+4.  **Search mapping**: the [`elasticsearch`](#3-search-mapping) block.
 
-Any attempt to update system metadata (fields starting with `_`) will be ignored.
+A patch only changes what it names. Within `fields`, a column that is patched with one setting keeps its other settings and its stored `properties`.
+
+Any attempt to update system metadata (fields starting with `_`) will be ignored. Any other unknown name is rejected with `400`.
 
 ## Metadata Sections
 
-A relation metadata object consists of three conceptual sections:
+A relation metadata object consists of these conceptual sections:
 
-1.  **Relation-level metadata**: User-defined attributes describing the relation.
-2.  **Field metadata**: Descriptions of individual columns.
+1.  **Relation-level metadata**: User-defined attributes describing the relation, and the settings that decide how it is served.
+2.  **Field metadata**: Descriptions of and settings for individual columns.
 3.  **System metadata**: Read-only attributes generated from the data source.
+4.  **Search mapping**: Per-column overrides for the search index.
 
 
 ### 1. Relation-level metadata
@@ -149,6 +219,55 @@ The `properties` container is for arbitrary user-defined attributes.
 }
 ```
 
+#### Relation settings
+
+Relation settings decide how a relation is served as a layer and how clients present it. They are returned with a token and can only be changed by the database owner. The token-less route returns only the ones marked in the last column.
+
+| Property | Type | Description | Without a token |
+| :--- | :--- | :--- | :--- |
+| `authentication` | `string` | Who may access the relation's data through the public services (OWS, WFS, OGC API, SQL, tiles). `Write`: anyone reads, writing needs credentials. `Read/write`: reading and writing need credentials. `None`: anyone reads and writes. | No (see `_authentication`) |
+| `enable_ows` | `boolean` | Whether the relation is served as a layer through OWS (WMS/WFS) | No |
+| `editable` | `boolean` | Whether features may be edited through WFS-T and the Feature API | No |
+| `base_layer` | `boolean` | Marks the layer as a base layer for clients | Yes |
+| `tile_cache` | `boolean` | Legacy flag: clients fetch the layer through the tile cache | No |
+| `not_queryable` | `boolean` | Excludes the layer from feature info (click) queries in clients | Yes |
+| `skip_conflict` | `boolean` | Leaves the layer out of conflict searches | Yes |
+| `enable_sql_filter` | `boolean` | Lets clients filter the layer with SQL | No |
+| `note` | `string \| null` | Internal note about the relation | No |
+| `meta_url` | `string \| null` | Link to external metadata about the relation | Yes |
+| `legend_url` | `string \| null` | URL of a picture to use as the layer's legend instead of one drawn from its classes | Yes |
+| `feature_id` | `string \| null` | Column to use as the feature id in WFS instead of the primary key | No |
+
+For the text settings, `null` or an empty string clears the value.
+
+Four settings describe where a layer's data or drawing comes from. They are returned to and set by the database owner only — a sub-user's response does not contain them:
+
+| Property | Type | Description |
+| :--- | :--- | :--- |
+| `wms_source` | `string \| null` | URL of an external WMS (or a QGIS Server project) that draws the layer instead of MapServer with the layer's classes. A layer's own QML is switched with `use_qml` on the [layer resource](./layer/layers.mdx), which manages this value. |
+| `wms_client_epsgs` | `string \| null` | Space separated EPSG codes the external WMS in `wms_source` is offered in, e.g. `EPSG:4326 EPSG:25832` |
+| `bitmap_source` | `string \| null` | Path or connection of a raster source for the layer |
+| `trigger_table` | `string \| null` | Relation whose changes should clear the tile cache of this layer, e.g. `my_schema.roads_raw` |
+
+**Example:**
+
+```json
+{
+    "authentication": "Write",
+    "enable_ows": true,
+    "editable": true,
+    "base_layer": false,
+    "tile_cache": false,
+    "not_queryable": false,
+    "skip_conflict": false,
+    "enable_sql_filter": false,
+    "note": "Updated nightly from the municipality",
+    "meta_url": "https://example.com/metadata/roads",
+    "legend_url": null,
+    "feature_id": null
+}
+```
+
 #### System metadata
 
 System metadata is generated automatically from the underlying data source and is **read-only**.
@@ -160,6 +279,9 @@ System metadata is generated automatically from the underlying data source and i
 | `_rel` | `string` | Relation name |
 | `_rel_type` | `string` | Relation type (TABLE, VIEW, etc.) |
 | `_pkey` | `string` | Primary key column |
+| `_children` | `array \| null` | The layer's children, or `null` when it has none |
+| `_versioning` | `boolean` | Whether the layer has versioning |
+| `_qgis` | `boolean` | Whether QGIS Server draws the layer (from a QML or a QGIS project) instead of MapServer. Returned on all routes, so a client can tell without `wms_source`. |
 
 #### Geometry metadata
 
@@ -187,7 +309,7 @@ Present for spatial relations (relations with a geometry field).
 
 | Property | Type | Description |
 | :--- | :--- | :--- |
-| `_authentication` | `string` | Relation access level (e.g. `Read`, `Write`, `Read/write`) |
+| `_authentication` | `string` | Relation access level (`Write`, `Read/write` or `None`). Carries the same value as the `authentication` setting and is returned on all routes. |
 
 
 ### 2. Field metadata
@@ -203,6 +325,7 @@ These attributes can be updated via the `PATCH` endpoint.
 | `alias` | `string \| null` | Display label used in UI |
 | `queryable` | `boolean` | Whether the field can be filtered/searched |
 | `sort_id` | `integer \| null` | Field sort order within the list |
+| `properties` | `object \| null` | Free-form key/value metadata for the column |
 
 **Example:**
 
@@ -218,6 +341,44 @@ These attributes can be updated via the `PATCH` endpoint.
 }
 ```
 
+#### Column settings
+
+Column settings tell clients how to present a column. They are set with `PATCH` like the attributes above and are returned on all routes.
+
+| Property | Type | Description |
+| :--- | :--- | :--- |
+| `desc` | `string \| null` | Description of the column |
+| `mouseover` | `boolean` | Show the column in mouse-over (hover) info |
+| `searchable` | `boolean` | Include the column in free-text search in clients |
+| `filter` | `boolean` | Disable filtering on the column in clients (`true` = not filterable) |
+| `not_exportable` | `boolean` | Leave the column out of exports/downloads |
+| `autocomplete` | `boolean` | Offer autocomplete on the column when editing or filtering |
+| `conflict` | `boolean` | Show the column in conflict search results |
+| `link` | `boolean` | Present the value as a link (see `link_prefix`, `link_suffix`) |
+| `ignore` | `boolean` | Hide the column from clients. An ignored column is left out of the token-less route, but stays listed with a token so it can be switched back. |
+| `image` | `boolean` | Present the value as an image |
+| `content` | `string \| null` | How clients present the value, for example `plain`, `image` or `video` |
+| `link_prefix` | `string \| null` | Text put before the value to make the link, e.g. `https://example.com/items/` |
+| `link_suffix` | `string \| null` | Text put after the value to make the link, e.g. `.html` |
+| `template` | `string \| null` | Template (Mustache) used to present the value |
+
+**Example:**
+
+```json
+{
+    "fields": {
+        "name": {
+            "desc": "Name of the venue",
+            "mouseover": true,
+            "searchable": true,
+            "link": true,
+            "link_prefix": "https://example.com/items/",
+            "link_suffix": ".html"
+        }
+    }
+}
+```
+
 #### System field metadata
 
 System field metadata is generated automatically from the database catalog and is **read-only**. These attributes are prefixed with `_` and provide introspection details for each column.
@@ -225,6 +386,7 @@ System field metadata is generated automatically from the database catalog and i
 | Property | Type | Description |
 | :--- | :--- | :--- |
 | `_type` | `string` | PostgreSQL data type (e.g. `integer`, `character varying`, `geometry`) |
+| `_full_type` | `string` | PostgreSQL data type with its modifiers, as PostgreSQL formats it (e.g. `character varying(255)`, `geometry(Point,25832)`) |
 | `_character_maximum_length` | `integer \| null` | Maximum character length (for character types) |
 | `_numeric_precision` | `integer \| null` | Numeric precision (for numeric types) |
 | `_numeric_scale` | `integer \| null` | Numeric scale (for numeric types) |
@@ -243,6 +405,7 @@ System field metadata is generated automatically from the database catalog and i
             "queryable": false,
             "sort_id": 0,
             "_type": "integer",
+            "_full_type": "integer",
             "_character_maximum_length": null,
             "_numeric_precision": 32,
             "_numeric_scale": 0,
@@ -256,7 +419,63 @@ System field metadata is generated automatically from the database catalog and i
 ```
 
 
+### 3. Search mapping
+
+The `elasticsearch` block holds per-column mapping overrides for the relation's search index, keyed by column name. It is used when the [Search API](./search.mdx) builds the index: each column gets the mapping derived from its PostgreSQL type, and the members given here override or extend it. Columns that are not listed keep the derived mapping.
+
+| Property | Type | Description |
+| :--- | :--- | :--- |
+| `elasticsearchtype` | `string` | Field type in the index, e.g. `text`. Defaults to the type derived from the column. |
+| `analyzer` | `string` | Index-time (and default search-time) analyzer |
+| `search_analyzer` | `string` | Search-time analyzer |
+| `index` | `boolean` | Whether the field is indexed (searchable) |
+| `format` | `string` | Date format for date fields, e.g. `yyyy-MM-dd` |
+| `null_value` | any | Value indexed in place of null |
+| `fielddata` | `boolean` | Enable fielddata on a text field (sorting/aggregation) |
+| `fields` | `object` | Multi-fields. Text fields get `{"keyword": {"type": "keyword", "ignore_above": 256}}` unless this is set. |
+
+Any other field-mapping parameter of the search engine (`normalizer`, `doc_values`, `copy_to`, ...) is passed through as well. Analyzers must exist in the database's analysis settings, which are managed through the [Search API](./search.mdx).
+
+A `PATCH` replaces the whole block for the relation, and an empty object clears it. The block is returned with a token only. A change takes effect the next time the index is built.
+
+```http title="Set the search mapping of a column"
+PATCH https://api.gc2.io/api/v4/meta HTTP/1.1
+Content-Type: application/json
+Authorization: Bearer abc123
+
+{
+  "relations": {
+    "my_schema.my_relation": {
+      "elasticsearch": {
+        "name": {
+          "elasticsearchtype": "text",
+          "analyzer": "auto_complete_analyzer",
+          "search_analyzer": "auto_complete_search_analyzer"
+        }
+      }
+    }
+  }
+}
+```
+
+```http title="Clear the search mapping"
+PATCH https://api.gc2.io/api/v4/meta HTTP/1.1
+Content-Type: application/json
+Authorization: Bearer abc123
+
+{
+  "relations": {
+    "my_schema.my_relation": {
+      "elasticsearch": {}
+    }
+  }
+}
+```
+
+
 ## Full Example Response
+
+The response to a request from the database owner. A sub-user gets the same without `wms_source`, `wms_client_epsgs`, `bitmap_source` and `trigger_table`.
 
 ```json
 {
@@ -270,12 +489,58 @@ System field metadata is generated automatically from the database catalog and i
             "properties": {
                 "custom_key": "custom_value"
             },
+            "elasticsearch": null,
+            "_uuid": "3f13e92e-ddad-4b26-a4e3-bd8b29f8f28a",
+            "_schema": "geofa",
+            "_rel": "test",
+            "_geometry_column": "the_geom",
+            "_pkey": "gid",
+            "_rel_type": "TABLE",
+            "_coord_dimension": 2,
+            "_geom_type": "POINT",
+            "_srid": 25832,
+            "_authentication": "Read/write",
+            "_children": null,
+            "_versioning": false,
+            "_qgis": false,
+            "authentication": "Read/write",
+            "enable_ows": true,
+            "editable": true,
+            "base_layer": false,
+            "tile_cache": false,
+            "not_queryable": false,
+            "skip_conflict": false,
+            "enable_sql_filter": false,
+            "note": null,
+            "meta_url": null,
+            "legend_url": null,
+            "feature_id": null,
+            "wms_source": null,
+            "wms_client_epsgs": null,
+            "bitmap_source": null,
+            "trigger_table": null,
             "fields": {
                 "gid": {
                     "alias": null,
                     "queryable": false,
                     "sort_id": null,
+                    "desc": null,
+                    "properties": null,
+                    "mouseover": false,
+                    "searchable": false,
+                    "filter": false,
+                    "not_exportable": false,
+                    "autocomplete": false,
+                    "conflict": false,
+                    "link": false,
+                    "ignore": false,
+                    "image": false,
+                    "content": null,
+                    "link_prefix": null,
+                    "link_suffix": null,
+                    "template": null,
                     "_type": "integer",
+                    "_full_type": "integer",
                     "_character_maximum_length": null,
                     "_numeric_precision": 32,
                     "_numeric_scale": 0,
@@ -288,7 +553,23 @@ System field metadata is generated automatically from the database catalog and i
                     "alias": "ID TEST",
                     "queryable": false,
                     "sort_id": 1000,
+                    "desc": "Identifier from the source system",
+                    "properties": null,
+                    "mouseover": true,
+                    "searchable": false,
+                    "filter": false,
+                    "not_exportable": false,
+                    "autocomplete": false,
+                    "conflict": false,
+                    "link": false,
+                    "ignore": false,
+                    "image": false,
+                    "content": null,
+                    "link_prefix": null,
+                    "link_suffix": null,
+                    "template": null,
                     "_type": "integer",
+                    "_full_type": "integer",
                     "_character_maximum_length": null,
                     "_numeric_precision": 32,
                     "_numeric_scale": 0,
@@ -297,21 +578,46 @@ System field metadata is generated automatically from the database catalog and i
                     "_is_nullable": true,
                     "_default_value": null
                 }
-            },
-            "_uuid": "3f13e92e-ddad-4b26-a4e3-bd8b29f8f28a",
-            "_schema": "geofa",
-            "_rel": "test",
-            "_geometry_column": "the_geom",
-            "_pkey": "gid",
-            "_rel_type": "TABLE",
-            "_coord_dimension": 2,
-            "_geom_type": "POINT",
-            "_srid": 25832,
-            "_authentication": "Read/write",
-            "_children": null
+            }
         }
     }
 }
+```
+
+## Using the SDK
+
+The [`@mapcentia/gc2-sdk`](./sdk.mdx) exposes the Meta API as `client.provisioning.metadata`. `relations` is always an object keyed by `<schema>.<relation>`, also when it is empty, and errors are thrown as `CentiaApiError` with `.status` and `.code`:
+
+```ts
+import { createCentiaAdminClient } from '@mapcentia/gc2-sdk'
+
+const client = createCentiaAdminClient({ baseUrl, auth: { getAccessToken } })
+const metadata = client.provisioning.metadata
+
+// With a token: the database comes from the token
+const { relations } = await metadata.getMetaData('my_schema.my_relation')
+
+// A schema, a tag or several at once; leave out the column restrictions
+await metadata.getMetaData(['my_schema', 'tag:roads'], { noRestriction: true })
+
+// Without a token: the database is in the path. Never sends credentials.
+const pub = await metadata.getMetaDataPublic('mydb', 'my_schema.my_relation')
+const all = await metadata.getMetaDataPublic('mydb') // the whole database
+
+// Update (303) — only what is named changes
+await metadata.patchMetaData({
+  relations: {
+    'my_schema.my_relation': {
+      title: 'New Relation Title',
+      authentication: 'Read/write', // relation settings: database owner only
+      legend_url: null,             // null or '' clears a text setting
+      fields: {
+        name: { searchable: true, link: true, link_prefix: 'https://example.com/items/' },
+        internal_id: { ignore: true },
+      },
+    },
+  },
+})
 ```
 
 ## Semantics and Usage
@@ -321,4 +627,12 @@ Relation metadata does **not**:
 *   Create or alter columns.
 *   Affect physical storage or indexing.
 
-It is interpreted purely by higher-level services such as admin dashboards, map clients, SDKs, and code generators.
+It is interpreted by higher-level services such as admin dashboards, map clients, SDKs, and code generators. The relation settings are the exception: `authentication`, `enable_ows` and `editable` decide how GC2 itself serves the relation through its services.
+
+## Errors
+
+| Status | Meaning |
+| :--- | :--- |
+| `400` | The `PATCH` body names an unknown property or has a value of the wrong type. |
+| `403` | `SUPER_USER_ONLY` — a sub-user sent a relation setting in a `PATCH`. |
+| `404` | `DATABASE_NOT_FOUND` — the database in the path of the token-less route does not exist. |

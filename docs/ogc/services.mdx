@@ -27,6 +27,8 @@ https://api.gc2.io/api/v4/wfs/schema/{schema}/database/{database}
 
 The `/ows` endpoint is a combined read-only endpoint serving WMS, WFS and UTFGRID requests. The `/wfs` endpoint additionally accepts XML-encoded `POST` requests for `GetFeature` and WFS-T transactions.
 
+Both endpoints report errors as XML. An unknown `{database}` in the path is answered with the message `Database not found`.
+
 The WFS endpoint accepts an optional `srs` path segment to reproject the output to a specific EPSG code, and an optional `ts` segment (ISO date) for versioned layers:
 
 ```

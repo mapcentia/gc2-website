@@ -107,7 +107,7 @@ Numeric values are stored as strings; an empty string means unset. Several prope
 | `color` | Fill color. |
 | `outlinecolor` | Outline color — the stroke around a polygon fill or symbol. |
 | `width` | Line width. |
-| `symbol` | Symbol to draw: `circle`, `square`, `triangle`, `hatch1`, `dashed1`, `dot-dot`, `dashed-line-short`, `dashed-line-long`, `dash-dot`, `dash-dot-dot`, `arrow`, `arrow2` — or a custom symbol from the map's symbol set. Empty draws a plain fill/line. |
+| `symbol` | Symbol to draw: one of the [built-in symbols](#built-in-symbols) (`triangle`, `circle`, `square`, `star`, `hatch1`, `dashed1`, `arrow`, `arrow2`, `continue`, `dashed-line-short`, `dashed-line-long`, `dash-dot`, `dash-dot-dot`, `dot-dot`), an image URL or a `[column]` reference. The value is not validated against the list. Empty draws a plain fill/line. |
 | `size` | Symbol size in pixels. Accepts `[column]` for data-driven sizing. |
 | `angle` | Rotation in degrees (-360 to 360), `auto`, or `[column]` for data-driven rotation. |
 | `gap` | Distance between symbols on decorated lines and polygon fills. Negative values align symbols to the line's tangent. |
@@ -118,3 +118,58 @@ Numeric values are stored as strings; an empty string means unset. Several prope
 | `minsize` / `maxsize` | Bounds in pixels for the drawn symbol regardless of scaling. |
 | `offsetx` / `offsety` | Geometry offset in pixels. Accepts `[column]`. |
 | `polaroffsetr` / `polaroffsetd` | Polar-coordinate offset: radius and angle (degrees, counter-clockwise). |
+
+## Built-in symbols
+
+`GET /api/v4/symbols` lists the built-in symbols a style's `symbol` can name, each with its type and points, so a client can offer them in a picker and draw a preview. `GET /api/v4/symbols/{name}` takes one name and returns an object, or a comma-separated list of names and returns an array. The endpoint is read-only and requires a Bearer token; sub-users may read it.
+
+<Tabs>
+    <TabItem value="webapp" label="Web App">
+        ![Pick a symbol in the GC2 Web App](/img/screenshots/webapp-placeholder.svg)
+    </TabItem>
+    <TabItem value="http" label="HTTP" default>
+
+        ```http title="All built-in symbols"
+        GET https://api.gc2.io/api/v4/symbols HTTP/1.1
+        Accept: application/json; charset=utf-8
+        Authorization: Bearer abc123
+        ```
+
+        ```http title="Specific symbols"
+        GET https://api.gc2.io/api/v4/symbols/arrow,circle HTTP/1.1
+        Accept: application/json; charset=utf-8
+        Authorization: Bearer abc123
+        ```
+
+        ```json title="Response"
+        [
+            {
+                "name": "arrow",
+                "type": "vector",
+                "filled": true,
+                "points": [[0, 0.4], [3, 0.4], [3, 0], [5, 0.8], [3, 1.6], [3, 1.2], [0, 1.2], [0, 0.4]],
+                "anchorpoint": [0, 0.5]
+            },
+            {
+                "name": "circle",
+                "type": "ellipse",
+                "filled": true,
+                "points": [[1, 1]]
+            }
+        ]
+        ```
+
+    </TabItem>
+</Tabs>
+
+| Field | Description |
+|---|---|
+| `name` | The symbol name: exactly the value a style's `symbol` takes. |
+| `type` | `vector` or `ellipse`. For `vector`, `points` is an outline in the symbol's own coordinate space, with y growing downwards. For `ellipse`, the first point is the x and y radius, so `[[1, 1]]` is a circle. |
+| `filled` | Whether the shape is filled or only stroked. |
+| `points` | The symbol's points as `[x, y]` pairs. |
+| `anchorpoint` | The anchor as `[x, y]` fractions of the symbol's extent. Only present on symbols that define one. |
+
+Without a name the symbols are listed in the order the mapfile defines them. `dashed1`, `continue`, `dash-dot-dot` and `dot-dot` are the same ellipse as `circle`: their dashed look comes from the style's `pattern` and `gap`, not from the symbol.
+
+An unknown name is `404` (`SYMBOL_NOT_FOUND`) and fails the whole request, also when the other names in the list exist. A malformed name is `400` (`INVALID_REQUEST`).

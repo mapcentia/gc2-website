@@ -217,7 +217,7 @@ The date segment is prefixed with `_gc2_` so the partition column a Hive reader 
 
 ### STAC catalog
 
-Every publish also rewrites a static **[STAC](https://stacspec.org/) 1.1.0 catalog** of the whole database next to the data, so the store itself is browsable with STAC Browser, pystac or the QGIS STAC plugin — no API involved:
+Next to the data, the storage holds a static **[STAC](https://stacspec.org/) 1.1.0 catalog** of the whole database, so the store itself is browsable with STAC Browser, pystac or the QGIS STAC plugin — no API involved:
 
 ```
 {prefix}/{database}/catalog.json                                            Catalog, id = database
@@ -229,7 +229,86 @@ Every publish also rewrites a static **[STAC](https://stacspec.org/) 1.1.0 catal
 - Each **collection** carries the layer's title, abstract and tags from its [metadata](./metadata.mdx), a spatial extent that is the union of its snapshots' footprints, a temporal extent from oldest to newest snapshot date, and summaries of `schema_version` and CRS.
 - Each **item** has the snapshot's bbox as a WGS84 polygon, `datetime` at the snapshot date, `gc2:row_count`, `gc2:snapshot_id`, `gc2:schema_version`, the CRS as `proj:code`, and one **asset per produced format** — `data` for the Parquet, `flatgeobuf` for the FlatGeobuf — plus a `metadata` asset for the JSON file.
 
-All links are relative to the document that carries them, so the catalog works unchanged on S3 and on local disk. The catalog is written to the storage, not served by the API; it is meant for consumers with direct access to the bucket or directory. The rebuild is best effort: a snapshot counts as succeeded even if the catalog could not be rewritten.
+All links are relative to the document that carries them, so the catalog works unchanged on S3 and on local disk. The catalog is written to the storage, not served by the API; it is meant for consumers with direct access to the bucket or directory.
+
+A publish updates the catalog incrementally: it writes the documents of its own relation (the item, `collection.json` and `latest.json`) and `catalog.json`, and leaves the documents of other relations alone. The update is best effort: a snapshot counts as succeeded even if the catalog could not be written.
+
+#### Rebuilding the catalog
+
+Because a publish only touches its own relation, there is normally nothing to do. A full rewrite is a repair job: queue one when the catalog has drifted (missing or stale documents of other relations) or after a server upgrade that changes the document layout. It rewrites `catalog.json` and every `collection.json`, `latest.json` and `item.json` of the database.
+
+Rebuilds are queued by the **super-user**. `POST` takes no body and returns `202 Accepted`; the same worker that exports snapshots runs the rebuild:
+
+```http title="Request"
+POST https://api.gc2.io/api/v4/snapshots/catalog/rebuilds HTTP/1.1
+Authorization: Bearer abc123
+```
+
+```json title="Response 202"
+{
+    "id": "0b8c2f2e-2f5a-4d9c-9d3a-1b2c3d4e5f60",
+    "status": "pending",
+    "_links": {
+        "self": "/api/v4/snapshots/catalog/rebuilds/0b8c2f2e-2f5a-4d9c-9d3a-1b2c3d4e5f60"
+    }
+}
+```
+
+Only one rebuild can be active at a time — a second `POST` while one is `pending` or `running` is answered with `409` (`CATALOG_REBUILD_IN_PROGRESS`).
+
+Follow `_links.self` until `status` is `succeeded` or `failed`. A comma-separated list of ids returns an array:
+
+```http title="Request"
+GET https://api.gc2.io/api/v4/snapshots/catalog/rebuilds/0b8c2f2e-2f5a-4d9c-9d3a-1b2c3d4e5f60 HTTP/1.1
+Authorization: Bearer abc123
+```
+
+```json title="Response"
+{
+    "id": "0b8c2f2e-2f5a-4d9c-9d3a-1b2c3d4e5f60",
+    "status": "succeeded",
+    "documents": 4321,
+    "failed_documents": 0,
+    "error": null,
+    "username": "mydb",
+    "created": "2026-09-16T10:00:00+00:00",
+    "started": "2026-09-16T10:00:31+00:00",
+    "finished": "2026-09-16T10:04:12+00:00"
+}
+```
+
+`status` is `pending`, `running`, `succeeded` or `failed`. `documents` is the number of catalog documents the rewrite covered and `failed_documents` the number of those that could not be written; both are `null` until the rebuild has run, as are `started` and `finished`. A rebuild that is `failed` with `failed_documents` above zero has written the rest. `GET /api/v4/snapshots/catalog/rebuilds` lists the 50 newest rebuilds.
+
+A rebuild does one storage write per document, so it takes minutes on a catalog with thousands of snapshots, and snapshots queued on the same server wait while it runs.
+
+| Status | Meaning |
+|---|---|
+| `403` | The caller is not the super-user. |
+| `404` | `CATALOG_REBUILD_NOT_FOUND` — `GET` with an unknown id. |
+| `409` | `CATALOG_REBUILD_IN_PROGRESS` — a rebuild is already pending or running. |
+| `501` | `SNAPSHOT_NOT_CONFIGURED` — the server has no snapshot storage configured. |
+
+With the [`@mapcentia/gc2-sdk`](./sdk.mdx) (0.3.4+) the rebuild API is part of the `Snapshots` class. Errors are thrown as `CentiaApiError` with `.status` and `.code`:
+
+```ts
+import { createCentiaClient, Snapshots } from '@mapcentia/gc2-sdk'
+
+const snapshots = new Snapshots(createCentiaClient({ baseUrl, auth: { getAccessToken } }))
+
+// Queue a rewrite (202; 409 while one is pending or running)
+const rebuild = await snapshots.postSnapshotCatalogRebuild()
+
+// Poll until it has succeeded or failed. The default timeout is 5 minutes;
+// give a large catalog longer.
+const done = await snapshots.waitForSnapshotCatalogRebuild(rebuild.id, { timeoutMs: 1_800_000 })
+if (done.status === 'failed') throw new Error(done.error ?? 'catalog rebuild failed')
+
+// Or read the status yourself — one id, or an array of ids
+const status = await snapshots.getSnapshotCatalogRebuild(rebuild.id)
+
+// The 50 newest rebuilds
+const rebuilds = await snapshots.getSnapshotCatalogRebuilds()
+```
 
 ## Reading snapshots
 

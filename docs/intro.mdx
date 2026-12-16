@@ -42,6 +42,39 @@ The REST API follows a few rules across all `/api/v4` resources, so once you kno
 - **One or many by the same route.** A `GET` or `DELETE` with a single id answers with (or acts on) one resource; a comma-separated list of ids in the same path segment answers with an array or acts on all of them. Likewise a `POST` takes either one object or an array of objects.
 - **All-or-nothing on lists.** Every element is validated first — an unknown id, a bad field or a conflict in any element means nothing is created, deleted or queued, and the error names the element.
 - **Errors** carry an HTTP status and a stable `errorCode` string (such as `JOB_NOT_FOUND` or `INVALID_REQUEST`) that each page documents.
+- **The token names the database.** A request carries an `Authorization: Bearer` token from one of the [OAuth flows](./oauth), and the token decides both who is calling and which database the call is for — so the path of a token route never names a database. A missing or invalid token is `401`.
+
+### Token routes and public routes
+
+Most routes need a token. A smaller set is **public**: it can be called without one, so a map client or a web page can read open data before anyone has signed in. With no token there is nothing to take the database from, which is why a public route carries it in the path as `database/{database}` — that segment is how you recognise one.
+
+Public routes come in two kinds, and they treat a token differently.
+
+**Token-less twins.** A resource that has a token route can have a public twin with the same request and response shape. These routes always answer as an anonymous caller. A token sent to them is **ignored**: not validated, not used, and it gives no extra access, not even for the database owner. A client that has a token should call the token route instead.
+
+| Public route | Twin of | What an anonymous caller gets |
+|---|---|---|
+| `POST /api/v4/sql/database/{database}` | [SQL](./statement) | Follows each relation's authentication level: `Write` and `None` can be read, only `None` can be written. |
+| `GET` `POST` `PATCH` `DELETE` `/api/v4/features/database/{database}/schemas/{schema}/tables/{table}/{feature}` | [Features](./features) | Follows the layer's authentication level: `None` reads and writes, `Write` reads only, `Read/write` nothing. |
+| `GET` `POST` `/api/v4/search/database/{database}/schemas/{schema}/tables/{table}` | [Search](./search) | Searches a relation anyone may read. |
+| `GET /api/v4/keyvalue/database/{database}/{key}` | [Key/value store](./keyvalue) | One key that has the `public` flag. Keys cannot be listed. |
+| `GET /api/v4/meta/database/{database}/{query}` | [Metadata](./metadata) | The relations readable without credentials, without the owner-only settings. |
+| `GET /api/v4/map/database/{database}/schema/{schema}` | [Map](./map) | The map view configuration of a schema. |
+| `GET /api/v4/configurations/database/{database}/{key}` | [Configurations](./configurations) | A published configuration. |
+| `GET /api/v4/options` | [Map](./map) | Server settings a map client needs before sign-in. About the server, so it has no database segment. |
+
+**Map and OGC services.** The services that standard GIS clients talk to take credentials when they are given and work without them when they are not: [WMS and WFS](./ogc/services), the [OGC API](./ogc/api), the [tile cache](./tiles) and [legends](./layer/legends). Here the token is **optional, and used when present**. The caller is identified by a Bearer token, else by HTTP Basic, else is anonymous, and each layer is then authorized on its own: authentication level, [privileges](./privileges) and [rules](./rules). A token that is sent must be valid and must be for the database in the path — an invalid one is refused, not quietly treated as anonymous, and one for another database is `401 TOKEN_DATABASE_MISMATCH`.
+
+The [OAuth endpoints](./oauth) under `/api/v4/oauth` are public too, as they are where tokens come from.
+
+What is open on a public route is decided by the data, not by the route: the [authentication level](./privileges) of a layer, the `public` flag of a key, whether a configuration is published. The authentication level names what needs credentials: `Write` leaves reading open, `Read/write` leaves nothing open, and `None` lets anyone read and write.
+
+A few things behave differently from the token routes:
+
+- **`403 AUTHENTICATION_REQUIRED`** on a token-less twin means the data needs credentials. There is no way to send them to that route; call the token route. WMS and WFS answer `401` with an HTTP Basic challenge instead.
+- **Hidden, not refused.** A private key and an unpublished configuration are `404`, exactly like ones that do not exist, and layers the caller may not read are left out of metadata and legends rather than failing the request. An empty or shorter answer does not mean the thing is not there.
+- **An unknown database** in the path is `404 DATABASE_NOT_FOUND` (WMS and WFS report `Database not found` as XML).
+- **OpenAPI:** do not rely on the `security` field of an operation to tell public routes apart; go by the `database/{database}` segment and the description.
 
 ## How you’ll build with GC2
 
